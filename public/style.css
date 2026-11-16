@@ -711,3 +711,13 @@ body:has(.hero) main :is(.grid,.categories) > *{
 .admin-order-info h3{margin:0 0 8px}
 .admin-order-info p + p{margin-top:5px}
 .admin-order-info > div:last-child p:last-child{margin-top:10px;padding-top:8px;border-top:1px solid var(--line);font-weight:900}
+
+#profile-admin[hidden],#profile-dialog [hidden]{display:none!important}
+.masthead .top{flex-wrap:wrap}
+#profile-admin{background:#155779;white-space:nowrap}
+#profile-dialog{width:min(570px,calc(100% - 24px))}
+.profile-fields{display:grid;gap:10px;margin:14px 0}
+.profile-fields label{display:grid;gap:4px}
+.profile-fields button{justify-self:start}
+#profile-link-box{margin-block:14px}
+#favorites-list{display:grid;gap:10px;margin-top:16px}

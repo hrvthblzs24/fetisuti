@@ -3,6 +3,7 @@ const money = value => new Intl.NumberFormat('hu-HU',{style:'currency',currency:
 let catalog = {products:[],categories:[]};
 let cart = {};
 let activeCoupon;
+let customer = {};
 let checkoutTotal = 0;
 let orderId;
 try { cart = JSON.parse(localStorage.getItem('feti-cart')) || {}; } catch {}
@@ -30,9 +31,15 @@ function renderProducts(root, products) {
     title.textContent = product.name;
     const price = document.createElement('strong');
     price.textContent = money(product.price);
-    const add = button(product.stock ? 'Kosárba' : 'Elfogyott',() => change(product,1));
+    const add = button(product.stock ? 'Kosárba' : 'Elfogyott',() => {
+      if (root.id === 'favorites-list') $('favorites-dialog').close();
+      change(product,1);
+    });
     add.disabled = !product.stock;
-    body.append(title,price,add);
+    const favorite = button(customer.favorites?.includes(product.id) ? '♥ Kedvenc' : '♡ Kedvencekhez',() => toggleFavorite(product.id,favorite));
+    favorite.className = 'outline';
+    favorite.setAttribute('aria-pressed',Boolean(customer.favorites?.includes(product.id)));
+    body.append(title,price,add,favorite);
     card.append(body);
     return card;
   }));
@@ -493,3 +500,115 @@ checkoutForm.onsubmit = async event => {
     submit.disabled = false;
   }
 };
+
+async function profileAction(action, data = {}) {
+  const response = await fetch('/api/profile',{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...data,action}),
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error);
+  return result;
+}
+
+async function loadProfile() {
+  const response = await fetch('/api/profile');
+  if (!response.ok) throw new Error('A fiók nem tölthető be.');
+  customer = await response.json();
+  const signedIn = Boolean(customer.email);
+  $('profile-admin').hidden = !customer.admin;
+  $('profile-login').hidden = signedIn;
+  $('profile-settings').hidden = !signedIn;
+  $('profile-link-box').hidden = customer.admin === true;
+  $('profile-email').textContent = customer.email ?? '';
+  for (const field of $('profile-save').elements) {
+    if (field.name) field.value = customer.profile?.[field.name] ?? '';
+  }
+  filter();
+  renderProducts($('offers'),catalog.products.filter(product => product.weekly));
+}
+
+function fillCheckoutProfile() {
+  if (!customer.email) return;
+  const profile = customer.profile ?? {};
+  for (const [field,value] of [
+    ['email',customer.email],['name',profile.name],['phone',profile.phone],
+    ['billing-postal',profile.postal],['billing-city',profile.city],['billing-street',profile.street],
+  ]) {
+    const input = checkoutForm.elements[field];
+    if (!input.value && value) input.value = value;
+  }
+}
+$('checkout-open').addEventListener('click',fillCheckoutProfile);
+
+function renderFavorites() {
+  const products = catalog.products.filter(product => customer.favorites?.includes(product.id));
+  const list = $('favorites-list');
+  renderProducts(list,products);
+  if (!products.length) list.textContent = customer.email ? 'Még nincs kedvenc terméked.' : 'A kedvencek mentéséhez jelentkezz be.';
+}
+async function toggleFavorite(id, control) {
+  if (!customer.email) {
+    if ($('favorites-dialog').open) $('favorites-dialog').close();
+    $('open-profile').click();
+    $('profile-status').textContent = 'A kedvencek mentéséhez jelentkezz be.';
+    return;
+  }
+  control.disabled = true;
+  try {
+    const result = await profileAction('favorite',{id,selected:!customer.favorites.includes(id)});
+    customer.favorites = result.favorites;
+    filter();
+    renderProducts($('offers'),catalog.products.filter(product => product.weekly));
+    renderFavorites();
+  } catch (error) {
+    if (!$('favorites-dialog').open) {
+      renderFavorites();
+      $('favorites-dialog').showModal();
+    }
+    $('favorites-status').textContent = error.message;
+  } finally { control.disabled = false; }
+}
+$('open-profile').onclick = () => {
+  $('profile-status').textContent = '';
+  $('profile-dialog').showModal();
+};
+$('open-favorites').onclick = () => {
+  $('favorites-status').textContent = '';
+  renderFavorites();
+  $('favorites-dialog').showModal();
+};
+function profileHandler(work) {
+  return async event => {
+    event.preventDefault();
+    const control = event.submitter || event.currentTarget;
+    control.disabled = true;
+    try { $('profile-status').textContent = await work(event); }
+    catch (error) { $('profile-status').textContent = error.message; }
+    finally { control.disabled = false; }
+  };
+}
+$('profile-login').onsubmit = profileHandler(async event => {
+  await profileAction(event.submitter?.value ?? 'login',Object.fromEntries(new FormData($('profile-login'))));
+  $('profile-login').reset();
+  await loadProfile();
+  return 'Beléptél.';
+});
+$('profile-save').onsubmit = profileHandler(async () => {
+  await profileAction('save',{profile:Object.fromEntries(new FormData($('profile-save')))});
+  await loadProfile();
+  return 'Adatok mentve.';
+});
+$('profile-link').onsubmit = profileHandler(async () => {
+  const form = $('profile-link');
+  const password = form.elements.password.value;
+  form.reset();
+  await profileAction('link',{password});
+  await loadProfile();
+  return 'Adminfiók összekapcsolva.';
+});
+$('profile-logout').onclick = profileHandler(async () => {
+  await profileAction('logout');
+  await loadProfile();
+  return 'Kijelentkeztél.';
+});
+loadProfile().catch(error => { $('profile-status').textContent = error.message; });

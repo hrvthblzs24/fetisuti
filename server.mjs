@@ -98,6 +98,14 @@ async function sendQueuedEmails() {
 }
 setInterval(() => void sendQueuedEmails(),60000).unref();
 
+db.exec("CREATE TABLE IF NOT EXISTS customer_accounts(email TEXT PRIMARY KEY,salt TEXT NOT NULL,digest TEXT NOT NULL,profile TEXT NOT NULL DEFAULT '{}',favorites TEXT NOT NULL DEFAULT '[]',admin TEXT)");
+const customerSessions = new Map();
+const customerLookup = db.prepare('SELECT * FROM customer_accounts WHERE email=?');
+const allowedAdmins = new Map([
+  [process.env.DFERI_ADMIN_EMAIL?.trim().toLowerCase(),'dferi'],
+  [process.env.OWNER_ADMIN_EMAIL?.trim().toLowerCase(),'hbazsi024'],
+].filter(([email]) => email));
+let customerLoginAllowedAt = 0;
 const sessions = new Map();
 const sessionAge = 8 * 60 * 60 * 1000;
 let loginAllowedAt = 0;
@@ -165,14 +173,90 @@ createServer(async (req,res) => {
     const session = (req.headers.cookie || '').match(/(?:^|;\s*)feti_admin=([a-f0-9]{64})(?:;|$)/)?.[1];
     const now = Date.now();
     for (const [key, {expiry}] of sessions) if (expiry <= now) sessions.delete(key);
-    const username = sessions.get(session)?.username;
+    const customerKey = (req.headers.cookie || '').match(/(?:^|;\s*)feti_customer=([a-f0-9]{64})(?:;|$)/)?.[1];
+    for (const [key, active] of customerSessions) if (active.expiry <= now) customerSessions.delete(key);
+    const customerSession = customerSessions.get(customerKey);
+    const customer = customerSession && customerLookup.get(customerSession.email);
+    const linkedAdmin = customer?.admin && allowedAdmins.get(customer.email) === customer.admin ? customer.admin : undefined;
+    const username = sessions.get(session)?.username ?? linkedAdmin;
     const authenticated = Boolean(username);
-    if (path.startsWith('/api/admin/') && req.method !== 'GET') {
+    if ((path.startsWith('/api/admin/') || path === '/api/profile') && req.method !== 'GET') {
       if (req.headers['sec-fetch-site'] === 'cross-site' ||
           (req.headers.origin && req.headers.origin !== (publicOrigin || 'http://' + req.headers.host)) ||
           !/^application\/json(?:;|$)/i.test(req.headers['content-type'] || '')) {
         return json(403,{error:'Érvénytelen kérés.'});
       }
+    }
+    const customerCookie = key => 'feti_customer='+key+'; Path=/; HttpOnly; SameSite=Strict; Max-Age='+
+      (key ? sessionAge / 1000 : 0)+(publicOrigin.startsWith('https:') ? '; Secure' : '');
+    if (path === '/api/profile') {
+      if (req.method === 'GET') return json(200,customer ? {
+        email:customer.email,profile:JSON.parse(customer.profile),favorites:JSON.parse(customer.favorites),admin:Boolean(linkedAdmin),
+      } : {admin:Boolean(username)});
+      if (req.method !== 'POST') return json(405,{error:'Nem támogatott művelet.'});
+      const input = await readJson(req);
+      if (input?.action === 'logout') {
+        customerSessions.delete(customerKey);
+        sessions.delete(session);
+        res.setHeader('Set-Cookie',[customerCookie(''),'feti_admin=; Path=/api/admin; Max-Age=0; HttpOnly; SameSite=Strict']);
+        return json(200,{});
+      }
+      if (input?.action === 'register' || input?.action === 'login') {
+        const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : '';
+        const password = input.password;
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 ||
+            typeof password !== 'string' || password.length < 8 || password.length > 256) {
+          return json(400,{error:'Adj meg érvényes e-mail-címet és legalább 8 karakteres jelszót.'});
+        }
+        if (now < customerLoginAllowedAt) return json(429,{error:'Próbáld újra egy pillanat múlva.'});
+        customerLoginAllowedAt = now + 500;
+        const existing = customerLookup.get(email);
+        if (input.action === 'register') {
+          if (existing) return json(409,{error:'Ezzel a címmel már van fiók.'});
+          const salt = randomBytes(16).toString('hex');
+          db.prepare('INSERT INTO customer_accounts(email,salt,digest) VALUES (?,?,?)')
+            .run(email,salt,scryptSync(password,salt,64).toString('hex'));
+        } else if (!existing || !timingSafeEqual(scryptSync(password,existing.salt,64),Buffer.from(existing.digest,'hex'))) {
+          return json(401,{error:'Hibás e-mail-cím vagy jelszó.'});
+        }
+        customerSessions.delete(customerKey);
+        const key = randomBytes(32).toString('hex');
+        customerSessions.set(key,{email,expiry:now+sessionAge});
+        res.setHeader('Set-Cookie',customerCookie(key));
+        return json(200,{});
+      }
+      if (!customer) return json(401,{error:'Jelentkezz be.'});
+      if (input?.action === 'link') {
+        const admin = allowedAdmins.get(customer.email);
+        if (now < loginAllowedAt) return json(429,{error:'Próbáld újra egy pillanat múlva.'});
+        if (!admin || !passwordMatches(admin,input.password)) {
+          loginAllowedAt = now + 1500;
+          return json(403,{error:'Az adminfiók összekapcsolása sikertelen.'});
+        }
+        db.prepare('UPDATE customer_accounts SET admin=? WHERE email=?').run(admin,customer.email);
+        return json(200,{});
+      }
+      if (input?.action === 'save') {
+        const fields = ['name','phone','postal','city','street'];
+        if (!fields.every(field => typeof input.profile?.[field] === 'string' && input.profile[field].length <= 160) ||
+            !/^(?:\d{4})?$/.test(input.profile.postal.trim())) return json(400,{error:'Ellenőrizd a profiladatokat.'});
+        const profile = Object.fromEntries(fields.map(field => [field,input.profile[field].trim()]));
+        db.prepare('UPDATE customer_accounts SET profile=? WHERE email=?').run(JSON.stringify(profile),customer.email);
+        return json(200,{});
+      }
+      if (input?.action === 'favorite') {
+        if (typeof input.id !== 'string' || typeof input.selected !== 'boolean' ||
+            (input.selected && !db.prepare('SELECT 1 FROM products WHERE id=?').get(input.id))) {
+          return json(400,{error:'A termék nem található.'});
+        }
+        const ids = new Set(JSON.parse(customerLookup.get(customer.email).favorites));
+        if (input.selected && ids.size >= 100 && !ids.has(input.id)) return json(400,{error:'Legfeljebb 100 kedvenc menthető.'});
+        if (input.selected) ids.add(input.id);
+        else ids.delete(input.id);
+        db.prepare('UPDATE customer_accounts SET favorites=? WHERE email=?').run(JSON.stringify([...ids]),customer.email);
+        return json(200,{favorites:[...ids]});
+      }
+      return json(400,{error:'Érvénytelen művelet.'});
     }
     const setSession = key => res.setHeader('Set-Cookie',
       'feti_admin='+key+'; Path=/api/admin; HttpOnly; SameSite=Strict; Max-Age='+(key ? sessionAge / 1000 : 0)+(publicOrigin.startsWith('https:') ? '; Secure' : ''));
@@ -192,7 +276,8 @@ createServer(async (req,res) => {
     }
     if (path === '/api/admin/logout' && req.method === 'POST') {
       sessions.delete(session);
-      setSession('');
+      customerSessions.delete(customerKey);
+      res.setHeader('Set-Cookie',['feti_admin=; Path=/api/admin; Max-Age=0; HttpOnly; SameSite=Strict',customerCookie('')]);
       return json(200,{});
     }
     if (path === '/api/admin/password' && req.method === 'POST') {
@@ -204,7 +289,8 @@ createServer(async (req,res) => {
       }
       savePassword(username,input.next);
       for (const [key, active] of sessions) if (active.username === username) sessions.delete(key);
-      setSession('');
+      customerSessions.delete(customerKey);
+      res.setHeader('Set-Cookie',['feti_admin=; Path=/api/admin; Max-Age=0; HttpOnly; SameSite=Strict',customerCookie('')]);
       return json(200,{});
     }
 

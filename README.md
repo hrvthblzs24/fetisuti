@@ -42,3 +42,7 @@ Az admin Értesítések fülén add meg a küldő Gmail-címet és a kétlépcs�
 - DFERI_INITIAL_PASSWORD csak akkor szükséges, ha Ferinek külön fiókot hozol létre
 
 A Railway szolgáltatás Public Networking részén a Generate Domain ad HTTPS-címet. A publikus előnézetben a rendelésleadás szünetel.
+
+### Vásárlói profil és admin hozzáférés
+
+Feri profiljához a Railway változók között add meg a jóváhagyott e-mail-címét a DFERI_ADMIN_EMAIL változóban. A saját profilodhoz az OWNER_ADMIN_EMAIL használható. A jóváhagyott címmel létrehozott profilban a meglévő adminjelszóval egyszer kell összekapcsolni a fiókokat. Ezután a Vezérlőpult gomb a bejelentkezett profilból érhető el.

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="hu"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Feti-Süti | Cukrász alapanyagok és kellékek</title><link rel="stylesheet" href="/style.css?v=checkout-mpl"></head>
+<html lang="hu"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Feti-Süti | Cukrász alapanyagok és kellékek</title><link rel="stylesheet" href="/style.css?v=customer-profile"></head>
 <body>
 <svg width="0" height="0" aria-hidden="true" style="position:absolute">
   <filter id="drop-gloss" filterUnits="userSpaceOnUse" x="0" y="-4" width="100%" height="60" color-interpolation-filters="sRGB">
@@ -34,7 +34,7 @@
 </svg>
 
 
-<header><div class="masthead wrap"><div class="brand"><a class="logo" href="/"><img src="/logo.png" width="1280" height="330" alt="Feti-Süti – Cukrász alapanyagok és kellékek"></a></div><div class="top"><button id="open-cart" class="outline">Kosár <span id="count">0</span></button></div><nav><a href="#catalog">Termékek</a><a href="#weekly">Heti ajánlatok</a><a href="#custom">Ostya- és cukorlap</a><a href="#contact">Kapcsolat</a><button type="button" class="nav-search" aria-haspopup="dialog" id="open-search">Keresés</button></nav></div><aside id="shop-notice" hidden aria-label="Közlemény"><div class="notice-track"><span></span></div></aside></header><dialog id="search-dialog" aria-labelledby="search-title"><form method="dialog"><button class="outline close" aria-label="Bezárás">×</button></form><h2 id="search-title">Termékkeresés</h2><form id="search" role="search"><span class="search-icon" aria-hidden="true"></span><input autocomplete="off" aria-label="Termék keresése" placeholder="Keress alapanyagot, díszt…"><button>Keresés</button></form><div id="search-suggestions" role="group" aria-label="Termékjavaslatok" hidden></div></dialog>
+<header><div class="masthead wrap"><div class="brand"><a class="logo" href="/"><img src="/logo.png" width="1280" height="330" alt="Feti-Süti – Cukrász alapanyagok és kellékek"></a></div><div class="top"><a id="profile-admin" class="button" href="/admin" hidden>Vezérlőpult</a><button id="open-cart" class="outline">Kosár <span id="count">0</span></button></div><nav><a href="#catalog">Termékek</a><a href="#weekly">Heti ajánlatok</a><a href="#custom">Ostya- és cukorlap</a><a href="#contact">Kapcsolat</a><button type="button" class="nav-search" aria-haspopup="dialog" id="open-search">Keresés</button><button class="nav-search" id="open-favorites" type="button">Kedvencek</button><button class="nav-search" id="open-profile" type="button">Fiók</button></nav></div><aside id="shop-notice" hidden aria-label="Közlemény"><div class="notice-track"><span></span></div></aside></header><dialog id="search-dialog" aria-labelledby="search-title"><form method="dialog"><button class="outline close" aria-label="Bezárás">×</button></form><h2 id="search-title">Termékkeresés</h2><form id="search" role="search"><span class="search-icon" aria-hidden="true"></span><input autocomplete="off" aria-label="Termék keresése" placeholder="Keress alapanyagot, díszt…"><button>Keresés</button></form><div id="search-suggestions" role="group" aria-label="Termékjavaslatok" hidden></div></dialog>
 <main>
 <section class="hero"><div class="wrap hero-grid"><div><h1>Minden egy édes alkotáshoz.</h1><p>Cukrász alapanyagok és kellékek, egy helyen.</p><a class="button" href="#catalog">Felfedezem a kínálatot →</a></div><img src="/hero.png" alt="Gyümölcsökkel és nyalókákkal díszített torta"></div></section>
 <section class="section category-section" aria-labelledby="category-heading"><div class="wrap"><h2 id="category-heading">Kategóriák</h2><div class="categories" id="categories"></div></div></section>
@@ -42,7 +42,7 @@
 <section class="custom" id="custom"><div class="wrap hero-grid"><div><h2>A te képed, a te tortád.</h2><p>Személyre szabott ostya- és cukorlap saját képpel.</p><label class="button upload">Saját képet választok <input id="photo" type="file" accept="image/png,image/jpeg,image/webp"></label><p id="photo-status" role="status">A kép előnézete a böngésződben jelenik meg.</p></div><img id="photo-preview" src="/photo.png" alt="Fényképes tortadísz előnézete"></div></section>
 <section class="section" id="catalog"><div class="wrap"><h2>Termékek</h2><div class="filters"><label>Kategória <select id="category"></select></label><span id="results" role="status"></span></div><div class="grid" id="products"></div></div></section>
 </main>
-<footer id="contact"><div class="wrap"><strong>Feti-Süti</strong><p>7500 Nagyatád, Korányi Sándor u. 6.</p><a href="mailto:info@fetisuti.hu">info@fetisuti.hu</a><p>Fejlesztői előnézet · mintaárak</p><a href="/admin">Boltvezetői felület</a></div></footer>
+<footer id="contact"><div class="wrap"><strong>Feti-Süti</strong><p>7500 Nagyatád, Korányi Sándor u. 6.</p><a href="mailto:info@fetisuti.hu">info@fetisuti.hu</a><p>Fejlesztői előnézet · mintaárak</p></div></footer>
 <dialog id="cart" aria-labelledby="cart-title">
 <form method="dialog"><button class="outline close" aria-label="Bezárás">×</button></form>
 <h2 id="cart-title">Kosarad</h2>
@@ -84,4 +84,31 @@
 </form>
 <div id="checkout-success" hidden><p id="order-confirmation" role="status"></p><form method="dialog"><button>Vissza a webshophoz</button></form></div>
 </dialog>
-<script type="module" src="/shop.js?v=checkout-shipping-choice"></script></body></html>
+<dialog id="profile-dialog" aria-labelledby="profile-title">
+<form method="dialog"><button class="outline close" aria-label="Bezárás">×</button></form>
+<h2 id="profile-title">Fiókom</h2>
+<form id="profile-login" method="post" class="profile-fields">
+<label>E-mail <input name="email" type="email" autocomplete="username" required maxlength="254"></label>
+<label>Jelszó <input name="password" type="password" autocomplete="current-password" required minlength="8" maxlength="256"></label>
+<div><button value="login">Belépés</button> <button value="register" class="outline">Regisztráció</button></div>
+</form>
+<div id="profile-settings" hidden>
+<p id="profile-email"></p>
+<form id="profile-save" method="post" class="profile-fields">
+<label>Teljes név <input name="name" autocomplete="name" maxlength="160"></label>
+<label>Telefonszám <input name="phone" type="tel" autocomplete="tel" maxlength="160"></label>
+<label>Irányítószám <input name="postal" autocomplete="postal-code" inputmode="numeric" pattern="[0-9]{4}"></label>
+<label>Település <input name="city" autocomplete="address-level2" maxlength="160"></label>
+<label>Utca, házszám <input name="street" autocomplete="street-address" maxlength="160"></label>
+<button>Adatok mentése</button>
+</form>
+<details id="profile-link-box"><summary>Meglévő adminfiók összekapcsolása</summary>
+<form id="profile-link" method="post" class="profile-fields"><label>Adminjelszó <input name="password" type="password" required autocomplete="off"></label><button>Összekapcsolás</button></form></details>
+<button id="profile-logout" class="outline" type="button">Kijelentkezés</button>
+</div><p id="profile-status" role="status"></p>
+</dialog>
+<dialog id="favorites-dialog" aria-labelledby="favorites-title">
+<form method="dialog"><button class="outline close" aria-label="Bezárás">×</button></form>
+<h2 id="favorites-title">Kedvencek</h2><div id="favorites-list"></div><p id="favorites-status" role="status"></p>
+</dialog>
+<script type="module" src="/shop.js?v=customer-profile"></script></body></html>
