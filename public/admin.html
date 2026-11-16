@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="hu"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Feti-Süti | Boltvezetői felület</title><link rel="stylesheet" href="/style.css?v=admin-order-groups"></head>
+<body><main class="admin wrap"><p><a href="/">← Webshop</a></p><h1>Boltvezetői felület</h1>
+<form id="login" method="post">
+<label>Felhasználónév <input name="username" autocomplete="username" required></label>
+<label>Jelszó <input name="password" type="password" autocomplete="current-password" required></label>
+<button>Belépés</button>
+</form><p id="status" role="status"></p>
+<div id="admin-panel" hidden><nav id="admin-nav" aria-label="Vezérlőpult"><button data-panel="orders" aria-pressed="false">Rendelések</button><button data-panel="products" aria-pressed="true">Termékek</button><button data-panel="categories" aria-pressed="false">Kategóriák</button><button data-panel="coupons" aria-pressed="false">Kuponok</button><button data-panel="site" aria-pressed="false">Oldalbeállítások</button><button data-panel="chat" aria-pressed="false">Chat</button><button data-panel="account" aria-pressed="false">Fiók</button><button data-panel="notifications" aria-pressed="false">Értesítések</button><button id="logout" class="outline">Kijelentkezés</button></nav>
+<section id="chat-panel" hidden><h2>Admin chat</h2><div id="chat-messages" role="log"></div><form id="chat-form" method="post"><label>Üzenet<textarea name="body" rows="2" maxlength="2000" required></textarea></label><button>Küldés</button></form></section>
+<section id="notifications-panel" hidden><h2>Rendelési értesítések</h2><p id="email-status"></p><form id="email-settings" method="post"><label>Címzettek (soronként egy cím)<textarea name="recipients" rows="4"></textarea></label><fieldset id="gmail-fields"><legend>Gmail</legend><label>Küldő Gmail-cím <input name="gmailAddress" type="email" maxlength="254"></label><label>Alkalmazásjelszó <input name="gmailPassword" type="password" autocomplete="new-password" maxlength="32"></label><p id="gmail-password-status"></p></fieldset><button>Mentés</button><button type="button" id="send-test-email" class="outline">Próbaértesítés küldése</button></form></section><section id="orders-panel" hidden><h2>Rendelések</h2><form id="order-filters" hidden><label>Kategória <select name="category"></select></label></form>
+<div class="order-views" role="group" aria-label="Rendelés állapota"><button type="button" data-order-view="pending" aria-pressed="true">Feldolgozásra vár</button><button type="button" data-order-view="done" aria-pressed="false">Teljesített</button></div><div id="order-list"></div></section><section id="coupons-panel" hidden><h2>Kuponok</h2>
+<form id="coupon-editor" method="post">
+<label>Kuponkód <input name="code" required minlength="2" maxlength="32" pattern="[A-Za-z0-9_\-]{2,32}"></label>
+<label>Kedvezmény (%) <input name="percent" type="number" min="1" max="100" required></label>
+<label>Érvényes <select name="scope"><option value="cart">Teljes kosárra</option><option value="product">Kiválasztott termékre</option><option value="highest">Legdrágább termék egy darabjára</option></select></label>
+<label id="coupon-target" hidden>Termék <select name="product"></select></label>
+<button>Mentés</button><button type="reset" class="outline">Új kupon</button>
+</form><div id="coupon-list"></div></section>
+<section id="site-panel" hidden><h2>Oldalbeállítások</h2><form id="site-form" method="post">
+<label>Szalagcím <input name="text" maxlength="240"></label><label>Megjelenítés <input name="enabled" type="checkbox"></label><button>Mentés</button>
+</form>
+<h3>Szállítási és fizetési díjak</h3>
+<p>Az üres mezőhöz nem tartozik díjbeállítás. Díjmentes opciónál adj meg 0 Ft-ot.</p>
+<form id="shipping-form" method="post">
+<label>MPL házhozszállítás (Ft) <input name="courierFee" type="number" min="0" max="999999" step="1"></label>
+<label>MPL postán maradó (Ft) <input name="postFee" type="number" min="0" max="999999" step="1"></label>
+<label>Utánvétdíj (Ft) <input name="codFee" type="number" min="0" max="999999" step="1"></label>
+<button>Díjak mentése</button>
+</form></section>
+<section id="account-panel" hidden><h2>Jelszóváltás</h2>
+<form id="password-change" method="post">
+<label>Jelenlegi jelszó <input name="current" type="password" autocomplete="current-password" required></label>
+<label>Új jelszó <input name="next" type="password" autocomplete="new-password" minlength="8" maxlength="256" required></label>
+<button>Jelszó mentése</button>
+</form></section>
+<section id="products-panel"><div class="admin-heading"><h2>Termékek</h2><button id="products-add">Termék hozzáadása</button></div>
+<form id="products-filters">
+<label>Keresés <input name="query" type="search"></label>
+<label>Kategória <select name="category"></select></label>
+<label>Ár minimum (Ft) <input name="min" type="number" min="0"></label>
+<label>Ár maximum (Ft) <input name="max" type="number" min="0"></label>
+<label>Készlet <select name="stock"><option value="">Mind</option><option value="available">Raktáron</option><option value="empty">Elfogyott</option></select></label>
+<button type="reset" class="outline">Szűrők törlése</button>
+</form>
+<form id="products" hidden>
+<label>Név <input name="name" required maxlength="160"></label>
+<label>Kategória <select name="category" required></select></label>
+<label>Ár (Ft) <input name="price" type="number" min="0" step="1" required></label>
+<label>Készlet <input name="stock" type="number" min="0" step="1" required></label>
+<label>Heti ajánlat <input name="weekly" type="checkbox"></label>
+<label>Képfeltöltés <input name="image" type="file" accept="image/png,image/jpeg,image/webp"></label><label>Kép eltávolítása <input name="removeImage" type="checkbox"></label>
+<button>Mentés</button><button type="button" class="outline cancel-editor">Mégse</button>
+</form><div id="products-list"></div></section>
+<section id="categories-panel" hidden><div class="admin-heading"><h2>Kategóriák</h2><button id="categories-add">Kategória hozzáadása</button></div>
+<form id="categories-filters">
+<label>Keresés <input name="query" type="search"></label>
+<label>Termékek <select name="count"><option value="">Mind</option><option value="has">Van benne termék</option><option value="empty">Üres</option></select></label>
+<button type="reset" class="outline">Szűrők törlése</button>
+</form>
+<form id="categories" hidden>
+<label>Név <input name="name" required maxlength="160"></label>
+<label>Képfeltöltés <input name="image" type="file" accept="image/png,image/jpeg,image/webp"></label><label>Kép eltávolítása <input name="removeImage" type="checkbox"></label>
+<button>Mentés</button><button type="button" class="outline cancel-editor">Mégse</button>
+</form><div id="categories-list"></div></section>
+</div><dialog id="order-detail" aria-labelledby="order-detail-title"><form method="dialog"><button class="outline close" aria-label="Bezárás">×</button></form><h2 id="order-detail-title">Rendelés</h2><div id="order-detail-body"></div></dialog></main><script type="module" src="/admin.js?v=shipping-fees"></script></body></html>

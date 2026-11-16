@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="hu"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Feti-Süti | Cukrász alapanyagok és kellékek</title><link rel="stylesheet" href="/style.css?v=checkout-mpl"></head>
+<body>
+<svg width="0" height="0" aria-hidden="true" style="position:absolute">
+  <filter id="drop-gloss" filterUnits="userSpaceOnUse" x="0" y="-4" width="100%" height="60" color-interpolation-filters="sRGB">
+    <feMorphology in="SourceAlpha" operator="erode" radius="1.5" result="inside"/>
+    <feOffset in="inside" dx="-2" dy="-3" result="shifted"/>
+    <feComposite in="inside" in2="shifted" operator="out" result="arc"/>
+    <feFlood flood-color="white" flood-opacity=".9" result="white"/>
+    <feComposite in="white" in2="arc" operator="in" result="glint"/>
+    <feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="glint"/></feMerge>
+  </filter>
+  <filter id="icing-depth" x="-5%" y="-100%" width="110%" height="500%" color-interpolation-filters="sRGB">
+    <feOffset in="SourceAlpha" dy="-5" result="raised"/>
+    <feGaussianBlur in="raised" stdDeviation="1.8" result="soft"/>
+    <feComposite in="SourceAlpha" in2="soft" operator="out" result="rim"/>
+    <feFlood flood-color="#482b41" flood-opacity=".32" result="shade"/>
+    <feComposite in="shade" in2="rim" operator="in" result="depth"/>
+    <feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="depth"/></feMerge>
+  </filter>
+  <filter id="title-wobble" x="-15%" y="-20%" width="130%" height="150%">
+    <feGaussianBlur in="SourceAlpha" stdDeviation="2.5" result="soft-edge"/>
+    <feComponentTransfer in="soft-edge" result="edge">
+      <feFuncA type="linear" slope="6" intercept="-.48"/>
+    </feComponentTransfer>
+    <feTurbulence baseFrequency=".012 .018" numOctaves="1" seed="8" result="flow">
+      <animate id="title-motion" attributeName="baseFrequency" values=".012 .018;.017 .014;.012 .018" dur="48s" repeatCount="indefinite" begin="indefinite"/>
+    </feTurbulence>
+    <feDisplacementMap in="edge" in2="flow" scale="3.5" xChannelSelector="R" yChannelSelector="G" result="wave"/>
+    <feFlood flood-color="white" result="white"/>
+    <feComposite in="white" in2="wave" operator="in" result="rim"/>
+    <feMerge><feMergeNode in="rim"/><feMergeNode in="SourceGraphic"/></feMerge>
+  </filter>
+</svg>
+
+
+<header><div class="masthead wrap"><div class="brand"><a class="logo" href="/"><img src="/logo.png" width="1280" height="330" alt="Feti-Süti – Cukrász alapanyagok és kellékek"></a></div><div class="top"><button id="open-cart" class="outline">Kosár <span id="count">0</span></button></div><nav><a href="#catalog">Termékek</a><a href="#weekly">Heti ajánlatok</a><a href="#custom">Ostya- és cukorlap</a><a href="#contact">Kapcsolat</a><button type="button" class="nav-search" aria-haspopup="dialog" id="open-search">Keresés</button></nav></div><aside id="shop-notice" hidden aria-label="Közlemény"><div class="notice-track"><span></span></div></aside></header><dialog id="search-dialog" aria-labelledby="search-title"><form method="dialog"><button class="outline close" aria-label="Bezárás">×</button></form><h2 id="search-title">Termékkeresés</h2><form id="search" role="search"><span class="search-icon" aria-hidden="true"></span><input autocomplete="off" aria-label="Termék keresése" placeholder="Keress alapanyagot, díszt…"><button>Keresés</button></form><div id="search-suggestions" role="group" aria-label="Termékjavaslatok" hidden></div></dialog>
+<main>
+<section class="hero"><div class="wrap hero-grid"><div><h1>Minden egy édes alkotáshoz.</h1><p>Cukrász alapanyagok és kellékek, egy helyen.</p><a class="button" href="#catalog">Felfedezem a kínálatot →</a></div><img src="/hero.png" alt="Gyümölcsökkel és nyalókákkal díszített torta"></div></section>
+<section class="section category-section" aria-labelledby="category-heading"><div class="wrap"><h2 id="category-heading">Kategóriák</h2><div class="categories" id="categories"></div></div></section>
+<section class="section" id="weekly"><div class="wrap"><h2>Heti ajánlatok</h2><div class="grid" id="offers"></div></div></section>
+<section class="custom" id="custom"><div class="wrap hero-grid"><div><h2>A te képed, a te tortád.</h2><p>Személyre szabott ostya- és cukorlap saját képpel.</p><label class="button upload">Saját képet választok <input id="photo" type="file" accept="image/png,image/jpeg,image/webp"></label><p id="photo-status" role="status">A kép előnézete a böngésződben jelenik meg.</p></div><img id="photo-preview" src="/photo.png" alt="Fényképes tortadísz előnézete"></div></section>
+<section class="section" id="catalog"><div class="wrap"><h2>Termékek</h2><div class="filters"><label>Kategória <select id="category"></select></label><span id="results" role="status"></span></div><div class="grid" id="products"></div></div></section>
+</main>
+<footer id="contact"><div class="wrap"><strong>Feti-Süti</strong><p>7500 Nagyatád, Korányi Sándor u. 6.</p><a href="mailto:info@fetisuti.hu">info@fetisuti.hu</a><p>Fejlesztői előnézet · mintaárak</p><a href="/admin">Boltvezetői felület</a></div></footer>
+<dialog id="cart" aria-labelledby="cart-title">
+<form method="dialog"><button class="outline close" aria-label="Bezárás">×</button></form>
+<h2 id="cart-title">Kosarad</h2>
+<div id="cart-content"><div id="cart-lines"></div><div class="cart-summary">
+<form id="coupon-form" method="post"><label>Kuponkód <input name="code" required maxlength="32"></label><button>Beváltás</button><button type="button" id="remove-coupon" class="outline" hidden>Eltávolítás</button></form>
+<p id="coupon-status" role="status"></p><p id="total"></p><button id="checkout-open">Tovább a rendeléshez →</button>
+</div></div>
+</dialog>
+<dialog id="checkout" aria-labelledby="checkout-title">
+<form method="dialog"><button class="outline close" aria-label="Bezárás">×</button></form>
+<h2 id="checkout-title">Rendelés</h2>
+<form id="checkout-form" method="post">
+<div class="checkout-fields">
+<label>Teljes név <input name="name" autocomplete="name" maxlength="160" required></label>
+<label>E-mail <input name="email" type="email" autocomplete="email" maxlength="160" required></label>
+<label>Telefonszám <input name="phone" type="tel" autocomplete="tel" maxlength="160" required></label>
+<label>Megjegyzés <textarea name="note" rows="2" maxlength="500"></textarea></label>
+</div>
+<fieldset><legend>Számlázási adatok</legend><div class="checkout-fields">
+<label>Adószám (opcionális) <input name="taxNumber" maxlength="32"></label>
+<label>Irányítószám <input name="billing-postal" inputmode="numeric" pattern="[0-9]{4}" required></label>
+<label>Település <input name="billing-city" maxlength="160" required></label>
+<label>Utca, házszám <input name="billing-street" maxlength="160" required></label>
+</div></fieldset>
+<fieldset><legend>Átvétel és fizetés</legend>
+<label>Átvétel <select name="delivery" required><option value="">Válassz átvételi módot</option><option value="pickup" disabled>Személyes átvétel · SimplePay szükséges</option><option value="courier">MPL házhozszállítás</option><option value="post">MPL postán maradó</option></select></label>
+<p id="checkout-payment"></p>
+<label id="different-address" hidden><input name="different" type="checkbox"> Szállítás másik címre</label>
+<div id="shipping-fields" class="checkout-fields" hidden>
+<label>Címzett <input name="shipping-name" maxlength="160"></label>
+<label>Irányítószám <input name="shipping-postal" inputmode="numeric" pattern="[0-9]{4}"></label>
+<label>Település <input name="shipping-city" maxlength="160"></label>
+<label><span id="shipping-street-label">Utca, házszám</span><input name="shipping-street" maxlength="160"></label>
+</div></fieldset>
+<label class="checkout-terms"><input name="accepted" type="checkbox" required> Elfogadom az <a href="https://fetisuti.hu/altalanos-szerzodesi-feltetelek/" target="_blank" rel="noopener">Általános Szerződési Feltételeket</a>.</label>
+<h3>Rendelési összesítő</h3><ul id="checkout-items"></ul><p id="checkout-total"></p>
+<p id="checkout-status" role="status"></p>
+<div class="checkout-actions"><button type="button" id="checkout-back" class="outline">Vissza a kosárhoz</button><button>Rendelés leadása</button></div>
+</form>
+<div id="checkout-success" hidden><p id="order-confirmation" role="status"></p><form method="dialog"><button>Vissza a webshophoz</button></form></div>
+</dialog>
+<script type="module" src="/shop.js?v=checkout-shipping-choice"></script></body></html>
