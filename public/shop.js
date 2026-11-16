@@ -294,7 +294,7 @@ const headerPatternObserver = new ResizeObserver(([entry]) => {
 });
 headerPatternObserver.observe(headerIcing);
 
-for (const [index,item] of [...document.querySelectorAll('.masthead nav > :is(a,.nav-search)')].entries()) {
+for (const [index,item] of [...document.querySelectorAll('.masthead nav > :is(a,.nav-search), #profile-admin, #open-cart')].entries()) {
   const namespace = 'http://www.w3.org/2000/svg';
   const icing = document.createElementNS(namespace,'svg');
   icing.setAttribute('class','menu-icing');

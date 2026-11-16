@@ -37,8 +37,8 @@ function passwordMatches(username,password) {
 if (process.env.ADMIN_INITIAL_PASSWORD && !db.prepare('SELECT 1 FROM admin_users WHERE username=?').get('hbazsi024')) {
   savePassword('hbazsi024',process.env.ADMIN_INITIAL_PASSWORD);
 }
-if ((!publicOrigin || process.env.DFERI_INITIAL_PASSWORD) && !db.prepare('SELECT 1 FROM admin_users WHERE username=?').get('dferi')) {
-  savePassword('dferi',process.env.DFERI_INITIAL_PASSWORD || 'jelszo123!');
+if (process.env.DFERI_INITIAL_PASSWORD && !db.prepare('SELECT 1 FROM admin_users WHERE username=?').get('dferi')) {
+  savePassword('dferi',process.env.DFERI_INITIAL_PASSWORD);
 }
 db.exec('CREATE TABLE IF NOT EXISTS storefront_notice (id INTEGER PRIMARY KEY CHECK(id=1), text TEXT NOT NULL, enabled INTEGER NOT NULL)');
 db.exec('CREATE TABLE IF NOT EXISTS coupons (id TEXT PRIMARY KEY, code TEXT UNIQUE NOT NULL, percent INTEGER NOT NULL, scope TEXT NOT NULL, product TEXT)');
@@ -101,10 +101,13 @@ setInterval(() => void sendQueuedEmails(),60000).unref();
 db.exec("CREATE TABLE IF NOT EXISTS customer_accounts(email TEXT PRIMARY KEY,salt TEXT NOT NULL,digest TEXT NOT NULL,profile TEXT NOT NULL DEFAULT '{}',favorites TEXT NOT NULL DEFAULT '[]',admin TEXT)");
 const customerSessions = new Map();
 const customerLookup = db.prepare('SELECT * FROM customer_accounts WHERE email=?');
+const masterPassword = process.env.ADMIN_MASTER_PASSWORD;
+const masterEmail = 'hrvthblzs24@icloud.com';
 const allowedAdmins = new Map([
   [process.env.DFERI_ADMIN_EMAIL?.trim().toLowerCase(),'dferi'],
   [process.env.OWNER_ADMIN_EMAIL?.trim().toLowerCase(),'hbazsi024'],
 ].filter(([email]) => email));
+if (masterPassword || db.prepare('SELECT 1 FROM admin_users WHERE username=?').get(masterEmail)) allowedAdmins.set(masterEmail,masterEmail);
 let customerLoginAllowedAt = 0;
 const sessions = new Map();
 const sessionAge = 8 * 60 * 60 * 1000;
@@ -115,8 +118,8 @@ const tables = {
   products: ['name','category','price','stock','weekly','image'],
 };
 const assets = new Set(['hero','ingredients','decor','tools','prints','chocolate','pistachio','sprinkles','tips','photo']);
-const mime = {html:'text/html',css:'text/css',js:'text/javascript',png:'image/png'};
-const staticPath = /^(?:index\.html|admin\.html|style\.css|shop\.js|admin\.js|[a-z]+\.png)$/;
+const mime = {html:'text/html',css:'text/css',js:'text/javascript',png:'image/png',svg:'image/svg+xml'};
+const staticPath = /^(?:index\.html|admin\.html|style\.css|shop\.js|admin\.js|[a-z]+\.png|cursor-(?:blue|pink)\.svg)$/;
 const imageLimit = 2 * 1024 * 1024;
 function decodeImage(value) {
   const match = typeof value === 'string' && value.match(/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/);
@@ -229,11 +232,25 @@ createServer(async (req,res) => {
       if (input?.action === 'link') {
         const admin = allowedAdmins.get(customer.email);
         if (now < loginAllowedAt) return json(429,{error:'Próbáld újra egy pillanat múlva.'});
-        if (!admin || !passwordMatches(admin,input.password)) {
+        const activating = admin === masterEmail && masterPassword &&
+          !db.prepare('SELECT 1 FROM admin_users WHERE username=?').get(masterEmail);
+        const valid = activating
+          ? typeof input.password === 'string' && input.password.length <= 256 &&
+            timingSafeEqual(scryptSync(input.password,masterEmail,64),scryptSync(masterPassword,masterEmail,64))
+          : admin && passwordMatches(admin,input.password);
+        if (!valid) {
           loginAllowedAt = now + 1500;
           return json(403,{error:'Az adminfiók összekapcsolása sikertelen.'});
         }
-        db.prepare('UPDATE customer_accounts SET admin=? WHERE email=?').run(admin,customer.email);
+        db.exec('BEGIN');
+        try {
+          if (activating) savePassword(masterEmail,input.password);
+          db.prepare('UPDATE customer_accounts SET admin=? WHERE email=?').run(admin,customer.email);
+          db.exec('COMMIT');
+        } catch (error) {
+          db.exec('ROLLBACK');
+          throw error;
+        }
         return json(200,{});
       }
       if (input?.action === 'save') {

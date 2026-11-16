@@ -721,3 +721,39 @@ body:has(.hero) main :is(.grid,.categories) > *{
 .profile-fields button{justify-self:start}
 #profile-link-box{margin-block:14px}
 #favorites-list{display:grid;gap:10px;margin-top:16px}
+
+/* Reuse the menu silhouette for the two header actions. */
+body:has(.hero) .masthead .top > :is(#profile-admin,#open-cart){
+  position:relative;isolation:isolate;
+  border:1px solid transparent;background:transparent;box-shadow:none;
+  padding:8px 12px;color:#52313e;font-weight:1000;white-space:nowrap;
+}
+#profile-admin{--glaze:#c9c1e3;--rim:#9480b3}
+#open-cart{--glaze:#c4d9b8;--rim:#839c73}
+.masthead .top .menu-icing{
+  position:absolute;z-index:-1;inset:-1px -1px -12px;
+  width:calc(100% + 2px);height:calc(100% + 13px);
+  pointer-events:none;overflow:visible;transform-origin:center top;
+  transition:transform .25s ease;
+}
+.masthead .top > :is(a,button):is(:hover,:focus-visible) .menu-icing{transform:scaleY(1.08)}
+@media(min-width:920px){
+  .masthead .top{display:contents}
+  .masthead #profile-admin{grid-row:2;grid-column:1;justify-self:start}
+  .masthead #open-cart{grid-row:2;grid-column:3;justify-self:end}
+}
+@media(max-width:919px){
+  .masthead{grid-template-columns:minmax(0,1fr);grid-template-areas:"logo" "nav" "tools";row-gap:18px}
+  .masthead .top{width:100%;max-width:none;justify-self:stretch;justify-content:space-between;flex-wrap:nowrap}
+  .masthead .top > #open-cart{margin-inline-start:auto}
+}
+
+@media (hover:hover) and (pointer:fine){
+  body:has(.hero){
+    cursor:url("/cursor-blue.svg?v=2") 4 3,auto;
+  }
+  body:has(.hero) :is(a,button:not(:disabled),summary,.upload input,select,input[type=checkbox]){
+    cursor:url("/cursor-pink.svg?v=2") 13 3,pointer;
+  }
+  body:has(.hero) :is(input:not([type]),input:is([type=text],[type=search],[type=email],[type=password],[type=tel]),textarea){cursor:text}
+}
