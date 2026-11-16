@@ -264,13 +264,15 @@ createServer(async (req,res) => {
     if (path === '/api/admin/login' && req.method === 'POST') {
       const input = await readJson(req);
       if (now < loginAllowedAt) return json(429,{error:'Próbáld újra egy pillanat múlva.'});
-      if (!passwordMatches(typeof input?.username === 'string' ? input.username : '',input?.password)) {
+      const identifier = typeof input?.username === 'string' ? input.username.trim().toLowerCase() : '';
+      const accountName = allowedAdmins.get(identifier) ?? identifier;
+      if (!passwordMatches(accountName,input?.password)) {
         loginAllowedAt = now + 1500;
         return json(401,{error:'Hibás felhasználónév vagy jelszó.'});
       }
       sessions.delete(session);
       const key = randomBytes(32).toString('hex');
-      sessions.set(key,{username:input.username,expiry:now + sessionAge});
+      sessions.set(key,{username:accountName,expiry:now + sessionAge});
       setSession(key);
       return json(200,{authenticated:true});
     }
