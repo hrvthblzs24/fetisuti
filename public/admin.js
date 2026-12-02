@@ -1,6 +1,7 @@
 import '/surface-colors.js?v=3';
 const $ = id => document.getElementById(id);
 const editing = {};
+let registeredUsers=[];
 async function mutate(table,method,id,data) {
   const response = await fetch('/api/admin/'+table+(id ? '/'+id : ''),{
     method,headers:{'Content-Type':'application/json'},
@@ -19,13 +20,14 @@ function action(text,click) {
   return button;
 }
 let catalog = {products:[], categories:[]};
-const sections = ['products','categories','account','chat','site','coupons','orders','notifications','weekly'];
+const sections = ['products','categories','account','chat','site','coupons','orders','notifications','weekly','users'];
 const normalize = text => text.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase().trim();
 
 for (const tab of document.querySelectorAll('[data-panel]')) {
   tab.onclick = () => {
     for (const section of sections) $(section+'-panel').hidden = section !== tab.dataset.panel;
     for (const item of document.querySelectorAll('[data-panel]')) item.setAttribute('aria-pressed', item === tab);
+    if (tab.dataset.panel === 'users') loadUsers().catch(reportError);
     if (tab.dataset.panel === 'chat') loadChat().catch(reportError);
     if (tab.dataset.panel === 'notifications') loadEmailSettings().catch(reportError);
     if (tab.dataset.panel === 'orders') loadOrders().catch(reportError);
@@ -265,6 +267,7 @@ for (const table of ['products','categories']) {
 function showAdmin(authenticated) {
   $('admin-panel').hidden = !authenticated;
   $('login').style.display = authenticated ? 'none' : '';
+  if(!authenticated){$('users-tab').hidden=true;$('users-list').replaceChildren();}
 }
 
 async function account(action, data = {}) {
@@ -291,6 +294,7 @@ login.onsubmit = handle(login.querySelector('button'), async () => {
   login.reset();
   showAdmin(true);
   await refresh();
+  await refreshUserPermission();
   return 'Sikeres belépés.';
 });
 
@@ -575,7 +579,8 @@ function showOrder(order) {
 try {
   const response = await fetch('/api/admin/session');
   if (!response.ok) throw new Error('Az admin munkamenet nem érhető el.');
-  const {authenticated} = await response.json();
+  const {authenticated,canManageUsers} = await response.json();
+  $('users-tab').hidden=!canManageUsers;
   showAdmin(authenticated);
   if (authenticated) await refresh();
 } catch (error) {
@@ -703,3 +708,37 @@ $('weekly-form').onsubmit = handle($('weekly-form').querySelector('button'),asyn
   await refresh();
   return 'Heti ajánlatok mentve.';
 });
+
+async function refreshUserPermission(){
+  const response=await fetch('/api/admin/session');const data=await response.json();$('users-tab').hidden=!data.canManageUsers;
+  if(!data.canManageUsers && !$('users-panel').hidden){$('users-panel').hidden=true;$('products-panel').hidden=false;$('users-list').replaceChildren();}
+}
+async function loadUsers(){
+  const response=await fetch('/api/admin/users');const data=await response.json();if(!response.ok)throw new Error(data.error);
+  registeredUsers=data.users;$('legacy-feri-box').hidden=!data.legacyFeri;renderUsers();
+}
+function renderUsers(){
+  const query=normalize($('users-search').value);
+  const rows=registeredUsers.filter(user=>normalize(user.email+' '+(user.profile.name || '')).includes(query));
+  $('users-list').replaceChildren(...rows.map(user=>{
+    const card=document.createElement('details');card.className='registered-user';
+    const summary=document.createElement('summary');const name=document.createElement('strong');name.textContent=user.profile.name || user.email;
+    const email=document.createElement('span');email.textContent=user.email;const role=document.createElement('span');role.className='user-role';role.textContent=user.protected?'Tulajdonos':user.isAdmin?'Admin':'Vásárló';summary.append(name,email,role);
+    const dl=document.createElement('dl');
+    for(const [label,value] of [['Név',user.profile.name],['E-mail',user.email],['Telefonszám',user.profile.phone],['Irányítószám',user.profile.postal],['Település',user.profile.city],['Cím',user.profile.street],['Rendelések száma',String(user.orderCount)]]){const row=document.createElement('div');const dt=document.createElement('dt');dt.textContent=label;const dd=document.createElement('dd');dd.textContent=value || 'Nincs megadva';row.append(dt,dd);dl.append(row);}
+    const actions=document.createElement('div');actions.className='actions';
+    if(!user.protected){
+      actions.append(action(user.isAdmin?'Adminjog visszavonása':'Adminjog megadása',()=>userMutation(user.isAdmin?'revoke':'grant',user.email)),action('Felhasználó törlése',()=>userMutation('delete',user.email)));
+    }
+    card.append(summary,dl,actions);return card;
+  }));
+  if(!rows.length)$('users-list').textContent='Nincs ilyen regisztrált felhasználó.';
+}
+async function userMutation(action,email){
+  const message=action==='delete'?'Végleg törlöd ezt a fiókot és a mentett profilját, kosarát? A korábbi rendelések megmaradnak.':action==='grant'?'Adminjogot adsz ennek a felhasználónak? Hozzáférhet a rendelésekhez és a bolt beállításaihoz.':action==='retireLegacyFeri'?'Biztosan működik Feri új adminbelépése? A régi dferi belépés végleg megszűnik.':'Visszavonod a felhasználó adminjogát?';
+  if(!confirm(message+(email?'\n'+email:'')))return;
+  try{const response=await fetch('/api/admin/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,email})});const data=await response.json();if(!response.ok)throw new Error(data.error);await loadUsers();$('users-status').textContent='A módosítás mentve.';}catch(error){$('users-status').textContent=error.message;}
+}
+$('users-search').oninput=renderUsers;
+$('users-reload').onclick=()=>loadUsers().catch(reportError);
+$('retire-feri').onclick=()=>userMutation('retireLegacyFeri');

@@ -64,19 +64,23 @@ if(!db.prepare("SELECT 1 FROM settings WHERE key='woo-test-deployed-2026-12-02'"
 db.exec('CREATE TABLE IF NOT EXISTS admin_account (id INTEGER PRIMARY KEY CHECK(id=1), salt TEXT NOT NULL, digest TEXT NOT NULL)');
 db.exec("CREATE TABLE IF NOT EXISTS admin_users (username TEXT PRIMARY KEY,salt TEXT NOT NULL,digest TEXT NOT NULL); INSERT OR IGNORE INTO admin_users SELECT 'hbazsi024',salt,digest FROM admin_account; CREATE TABLE IF NOT EXISTS admin_chat (id INTEGER PRIMARY KEY,username TEXT NOT NULL,body TEXT NOT NULL,sent_at TEXT NOT NULL)");
 function savePassword(username,password) {
+  if(username.startsWith('profile:')){
+    const salt=randomBytes(16).toString('hex');
+    db.prepare('UPDATE customer_accounts SET salt=?,digest=? WHERE email=?').run(salt,scryptSync(password,salt,64).toString('hex'),username.slice(8));return;
+  }
   const salt = randomBytes(16).toString('hex');
   const digest = scryptSync(password,salt,64).toString('hex');
   db.prepare('INSERT OR REPLACE INTO admin_users VALUES (?,?,?)').run(username,salt,digest);
 }
 function passwordMatches(username,password) {
-  const account = db.prepare('SELECT salt,digest FROM admin_users WHERE username=?').get(username);
+  const account = username.startsWith('profile:') ? db.prepare('SELECT salt,digest FROM customer_accounts WHERE email=?').get(username.slice(8)) : db.prepare('SELECT salt,digest FROM admin_users WHERE username=?').get(username);
   return Boolean(account && typeof password === 'string' && password.length <= 256 &&
     timingSafeEqual(scryptSync(password,account.salt,64),Buffer.from(account.digest,'hex')));
 }
 if (process.env.ADMIN_INITIAL_PASSWORD && !db.prepare('SELECT 1 FROM admin_users WHERE username=?').get('hbazsi024')) {
   savePassword('hbazsi024',process.env.ADMIN_INITIAL_PASSWORD);
 }
-if (process.env.DFERI_INITIAL_PASSWORD && !db.prepare('SELECT 1 FROM admin_users WHERE username=?').get('dferi')) {
+if (!db.prepare("SELECT 1 FROM settings WHERE key='legacy-dferi-retired'").get() && process.env.DFERI_INITIAL_PASSWORD && !db.prepare('SELECT 1 FROM admin_users WHERE username=?').get('dferi')) {
   savePassword('dferi',process.env.DFERI_INITIAL_PASSWORD);
 }
 db.exec('CREATE TABLE IF NOT EXISTS storefront_notice (id INTEGER PRIMARY KEY CHECK(id=1), text TEXT NOT NULL, enabled INTEGER NOT NULL)');
@@ -142,7 +146,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS customer_carts(email TEXT PRIMARY KEY REFERE
 CREATE TABLE IF NOT EXISTS customer_sessions(token TEXT PRIMARY KEY,email TEXT NOT NULL REFERENCES customer_accounts(email) ON DELETE CASCADE,salt TEXT NOT NULL,expiry INTEGER NOT NULL)`);
 // Explicit, one-time recovery for the existing Feri admin; never repeats on restart.
 const feriResetVersion=process.env.DFERI_PASSWORD_RESET_VERSION?.trim();
-if(feriResetVersion){
+if(feriResetVersion && !db.prepare("SELECT 1 FROM settings WHERE key='legacy-dferi-retired'").get()){
   const marker='dferi-password-reset:'+createHash('sha256').update(feriResetVersion).digest('hex');
   if(!db.prepare('SELECT 1 FROM settings WHERE key=?').get(marker)){
     const password=process.env.DFERI_INITIAL_PASSWORD;
@@ -157,6 +161,7 @@ if(feriResetVersion){
     }catch(error){db.exec('ROLLBACK');throw error;}
   }
 }
+db.exec('CREATE TABLE IF NOT EXISTS profile_admins(email TEXT PRIMARY KEY REFERENCES customer_accounts(email) ON DELETE CASCADE)');
 const customerSessionAge = 30 * 24 * 60 * 60 * 1000;
 const tokenHash = token => createHash('sha256').update(token).digest('hex');
 const customerCart = email => JSON.parse(db.prepare('SELECT items FROM customer_carts WHERE email=?').get(email)?.items ?? '{}');
@@ -180,7 +185,7 @@ const masterEmail = 'hrvthblzs24@icloud.com';
 const allowedAdmins = new Map([
   [process.env.DFERI_ADMIN_EMAIL?.trim().toLowerCase(),'dferi'],
   [process.env.OWNER_ADMIN_EMAIL?.trim().toLowerCase(),'hbazsi024'],
-].filter(([email]) => email));
+].filter(([email,admin]) => email && (admin!=='dferi' || !db.prepare("SELECT 1 FROM settings WHERE key='legacy-dferi-retired'").get())));
 if (masterPassword || db.prepare('SELECT 1 FROM admin_users WHERE username=?').get(masterEmail)) allowedAdmins.set(masterEmail,masterEmail);
 let customerLoginAllowedAt = 0;
 const sessions = new Map();
@@ -262,8 +267,13 @@ createServer(async (req,res) => {
       const cookie = (req.headers.cookie || '').match(/(?:^|;\s*)feti_cart=([^;]+)/)?.[1];
       if (cookie) guestCart = JSON.parse(Buffer.from(cookie,'base64url').toString('utf8'));
     } catch {}
-    const linkedAdmin = customer?.admin && allowedAdmins.get(customer.email) === customer.admin ? customer.admin : undefined;
-    const username = sessions.get(session)?.username ?? linkedAdmin;
+    const profileRole=customer && db.prepare('SELECT 1 FROM profile_admins WHERE email=?').get(customer.email);
+    const linkedAdmin = profileRole ? 'profile:'+customer.email : customer?.admin && allowedAdmins.get(customer.email) === customer.admin ? customer.admin : undefined;
+    const directSession=sessions.get(session);
+    const directUsername=directSession?.username;
+    const directValid=directUsername && (!directUsername.startsWith('profile:') || (db.prepare('SELECT 1 FROM profile_admins WHERE email=?').get(directUsername.slice(8)) && customerLookup.get(directUsername.slice(8))?.salt===directSession.salt));
+    const username = (directValid ? directUsername : undefined) ?? linkedAdmin;
+    const canManageUsers = username==='hbazsi024' || username===masterEmail || username==='profile:'+masterEmail || (username?.startsWith('profile:') && allowedAdmins.get(username.slice(8))==='hbazsi024');
     const authenticated = Boolean(username);
     if ((path.startsWith('/api/admin/') || ['/api/profile','/api/cart'].includes(path)) && req.method !== 'GET') {
       if (req.headers['sec-fetch-site'] === 'cross-site' ||
@@ -396,19 +406,19 @@ createServer(async (req,res) => {
     }
     const setSession = key => res.setHeader('Set-Cookie',
       'feti_admin='+key+'; Path=/api/admin; HttpOnly; SameSite=Strict; Max-Age='+(key ? sessionAge / 1000 : 0)+(publicOrigin.startsWith('https:') ? '; Secure' : ''));
-    if (path === '/api/admin/session' && req.method === 'GET') return json(200,{authenticated,username});
+    if (path === '/api/admin/session' && req.method === 'GET') return json(200,{authenticated,username,canManageUsers});
     if (path === '/api/admin/login' && req.method === 'POST') {
       const input = await readJson(req);
       if (now < loginAllowedAt) return json(429,{error:'Próbáld újra egy pillanat múlva.'});
       const identifier = typeof input?.username === 'string' ? input.username.trim().toLowerCase() : '';
-      const accountName = allowedAdmins.get(identifier) ?? identifier;
-      if (!passwordMatches(accountName,input?.password)) {
+      const accountName = db.prepare('SELECT 1 FROM profile_admins WHERE email=?').get(identifier) ? 'profile:'+identifier : allowedAdmins.get(identifier) ?? identifier;
+      if ((accountName.startsWith('profile:') && !db.prepare('SELECT 1 FROM profile_admins WHERE email=?').get(accountName.slice(8))) || !passwordMatches(accountName,input?.password)) {
         loginAllowedAt = now + 1500;
         return json(401,{error:'Hibás felhasználónév vagy jelszó.'});
       }
       sessions.delete(session);
       const key = randomBytes(32).toString('hex');
-      sessions.set(key,{username:accountName,expiry:now + sessionAge});
+      sessions.set(key,{username:accountName,expiry:now + sessionAge,salt:accountName.startsWith('profile:') ? customerLookup.get(identifier)?.salt : undefined});
       setSession(key);
       return json(200,{authenticated:true});
     }
@@ -416,6 +426,47 @@ createServer(async (req,res) => {
       sessions.delete(session);
       if (customerToken) db.prepare('DELETE FROM customer_sessions WHERE token=?').run(customerToken);
       res.setHeader('Set-Cookie',['feti_admin=; Path=/api/admin; Max-Age=0; HttpOnly; SameSite=Strict',customerCookie('')]);
+      return json(200,{});
+    }
+    if(path==='/api/admin/users'){
+      if(!authenticated)return json(401,{error:'Jelentkezz be.'});
+      if(!canManageUsers)return json(403,{error:'A felhasználókat csak a tulajdonosi admin kezelheti.'});
+      if(req.method==='GET'){
+        const users=db.prepare('SELECT email,profile,admin FROM customer_accounts ORDER BY email').all().map(row=>({email:row.email,profile:JSON.parse(row.profile),isAdmin:Boolean(db.prepare('SELECT 1 FROM profile_admins WHERE email=?').get(row.email) || (row.admin && allowedAdmins.get(row.email)===row.admin)),protected:row.email===masterEmail || row.admin==='hbazsi024' || allowedAdmins.get(row.email)==='hbazsi024',orderCount:db.prepare("SELECT COUNT(*) AS n FROM orders WHERE json_extract(details,'$.customerEmail')=?").get(row.email).n}));
+        return json(200,{users,legacyFeri:Boolean(db.prepare("SELECT 1 FROM admin_users WHERE username='dferi'").get())});
+      }
+      if(req.method!=='POST')return json(405,{error:'Nem támogatott művelet.'});
+      const input=await readJson(req);
+      if(input?.action==='retireLegacyFeri'){
+        if(!db.prepare('SELECT 1 FROM profile_admins').get())return json(409,{error:'Előbb adj adminjogot egy regisztrált fióknak, és ellenőrizzétek a belépést.'});
+        db.exec('BEGIN');
+        try{
+          db.prepare("DELETE FROM admin_users WHERE username='dferi'").run();
+          db.prepare("UPDATE customer_accounts SET admin=NULL WHERE admin='dferi'").run();
+          db.prepare("INSERT OR IGNORE INTO settings VALUES ('legacy-dferi-retired')").run();
+          db.exec('COMMIT');
+        }catch(error){db.exec('ROLLBACK');throw error;}
+        for(const [key,value] of sessions)if(value.username==='dferi')sessions.delete(key);
+        for(const [email,admin] of allowedAdmins)if(admin==='dferi')allowedAdmins.delete(email);
+        return json(200,{});
+      }
+      const email=typeof input?.email==='string'?input.email.trim().toLowerCase():'';
+      const target=customerLookup.get(email);
+      if(!target)return json(404,{error:'A felhasználó nem található.'});
+      if(!['grant','revoke','delete'].includes(input.action))return json(400,{error:'Ismeretlen művelet.'});
+      const protectedUser=email===masterEmail || target.admin==='hbazsi024' || allowedAdmins.get(email)==='hbazsi024' || customer?.email===email;
+      if(protectedUser && input.action!=='grant')return json(409,{error:'A tulajdonosi vagy saját fiók nem törölhető, és a hozzáférése nem vonható vissza.'});
+      db.exec('BEGIN');
+      try{
+        if(input.action==='grant')db.prepare('INSERT OR IGNORE INTO profile_admins VALUES (?)').run(email);
+        else{
+          db.prepare('DELETE FROM profile_admins WHERE email=?').run(email);
+          db.prepare('UPDATE customer_accounts SET admin=NULL WHERE email=?').run(email);
+          if(input.action==='delete')db.prepare('DELETE FROM customer_accounts WHERE email=?').run(email);
+        }
+        db.exec('COMMIT');
+      }catch(error){db.exec('ROLLBACK');throw error;}
+      if(input.action!=='grant')for(const [key,value] of sessions)if(value.username==='profile:'+email)sessions.delete(key);
       return json(200,{});
     }
     if (path === '/api/admin/password' && req.method === 'POST') {

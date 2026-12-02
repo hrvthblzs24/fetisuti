@@ -1207,3 +1207,9 @@ body[data-page=home] #product-pagination{display:none}
 
 #catalog #category-navigation{justify-content:center;flex-basis:auto;width:auto;margin:0;padding:0;border:0}
 #catalog .category-controls{row-gap:12px;column-gap:12px}
+
+#users-list{display:grid;gap:16px;margin-top:24px}.registered-user{padding:20px;border:2px solid #fff3df;border-radius:20px;color:#59343d}
+.registered-user summary{display:flex;align-items:center;gap:12px;flex-wrap:wrap;cursor:pointer;list-style:revert}.registered-user summary strong{font-size:1.1rem}.registered-user summary span{font-size:.9rem;overflow-wrap:anywhere}.user-role{margin-left:auto;background:#fff0d9;border-radius:10px;padding:5px 12px}
+.registered-user dl{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin:26px 0}.registered-user dl div{min-width:0}.registered-user dt{font-size:.85rem;opacity:.8}.registered-user dd{margin:6px 0 0;overflow-wrap:anywhere}.registered-user .actions{gap:12px}
+#legacy-feri-box{margin-top:30px;border-top:1px solid #bd9670;padding-top:24px}#legacy-feri-box h3{font-size:1.1rem}#users-search{width:min(100%,480px)}
+@media(max-width:600px){.registered-user dl{grid-template-columns:1fr}.registered-user{padding:16px}}
