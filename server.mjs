@@ -140,6 +140,23 @@ setInterval(() => void sendQueuedEmails(),60000).unref();
 db.exec("CREATE TABLE IF NOT EXISTS customer_accounts(email TEXT PRIMARY KEY,salt TEXT NOT NULL,digest TEXT NOT NULL,profile TEXT NOT NULL DEFAULT '{}',favorites TEXT NOT NULL DEFAULT '[]',admin TEXT)");
 db.exec(`CREATE TABLE IF NOT EXISTS customer_carts(email TEXT PRIMARY KEY REFERENCES customer_accounts(email) ON DELETE CASCADE, items TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS customer_sessions(token TEXT PRIMARY KEY,email TEXT NOT NULL REFERENCES customer_accounts(email) ON DELETE CASCADE,salt TEXT NOT NULL,expiry INTEGER NOT NULL)`);
+// Explicit, one-time recovery for the existing Feri admin; never repeats on restart.
+const feriResetVersion=process.env.DFERI_PASSWORD_RESET_VERSION?.trim();
+if(feriResetVersion){
+  const marker='dferi-password-reset:'+createHash('sha256').update(feriResetVersion).digest('hex');
+  if(!db.prepare('SELECT 1 FROM settings WHERE key=?').get(marker)){
+    const password=process.env.DFERI_INITIAL_PASSWORD;
+    if(typeof password!=='string'||password.length<8||password.length>256)throw new Error('Az adminjelszó visszaállításához a DFERI_INITIAL_PASSWORD 8–256 karakter legyen.');
+    db.exec('BEGIN');
+    try{
+      savePassword('dferi',password);
+      db.prepare("DELETE FROM customer_sessions WHERE email IN (SELECT email FROM customer_accounts WHERE admin='dferi')").run();
+      db.prepare('INSERT INTO settings(key) VALUES (?)').run(marker);
+      db.exec('COMMIT');
+      console.log('Feri adminjelszava egyszeri visszaállítással frissült.');
+    }catch(error){db.exec('ROLLBACK');throw error;}
+  }
+}
 const customerSessionAge = 30 * 24 * 60 * 60 * 1000;
 const tokenHash = token => createHash('sha256').update(token).digest('hex');
 const customerCart = email => JSON.parse(db.prepare('SELECT items FROM customer_carts WHERE email=?').get(email)?.items ?? '{}');
