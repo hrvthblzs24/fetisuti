@@ -1,3 +1,4 @@
+import '/surface-colors.js?v=3';
 const $ = id => document.getElementById(id);
 const editing = {};
 async function mutate(table,method,id,data) {
@@ -11,13 +12,14 @@ async function mutate(table,method,id,data) {
 }
 function action(text,click) {
   const button = document.createElement('button');
+  button.type = 'button';
   button.className = 'outline';
   button.textContent = text;
   button.onclick = click;
   return button;
 }
 let catalog = {products:[], categories:[]};
-const sections = ['products','categories','account','chat','site','coupons','orders','notifications'];
+const sections = ['products','categories','account','chat','site','coupons','orders','notifications','weekly'];
 const normalize = text => text.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase().trim();
 
 for (const tab of document.querySelectorAll('[data-panel]')) {
@@ -28,13 +30,22 @@ for (const tab of document.querySelectorAll('[data-panel]')) {
     if (tab.dataset.panel === 'notifications') loadEmailSettings().catch(reportError);
     if (tab.dataset.panel === 'orders') loadOrders().catch(reportError);
     if (tab.dataset.panel === 'coupons') loadCoupons().catch(reportError);
+    if (tab.dataset.panel === 'weekly') loadWeekly().catch(reportError);
     if (tab.dataset.panel === 'site') Promise.all([loadSite(),loadShippingFees()]).catch(reportError);
   };
 }
 
+function categoryLabelIds(row) {
+  const ids=[]; while(row && !ids.includes(row.id)){ids.push(row.id);row=catalog.categories.find(item=>item.id===row.parent);} return ids;
+}
+function categoryLabel(row) {
+  const names=[]; const seen=new Set();
+  while(row && !seen.has(row.id)) {seen.add(row.id); names.unshift(row.name); row=catalog.categories.find(item=>item.id===row.parent);}
+  return names.join(' / ');
+}
 function populateCategories(select, label) {
   const previous = select.value;
-  select.replaceChildren(new Option(label,''),...catalog.categories.map(row => new Option(row.name,row.id)));
+  select.replaceChildren(new Option(label,''),...catalog.categories.map(row => new Option(categoryLabel(row),row.id)));
   if (catalog.categories.some(row => row.id === previous)) select.value = previous;
 }
 
@@ -48,9 +59,76 @@ async function refresh() {
   render('categories');
 }
 
+function addAttribute(name='',value='') {
+  const row = document.createElement('div'); row.className='attribute-row';
+  for (const [label,text] of [['Tulajdonság',name],['Érték',value]]) {
+    const wrapper=document.createElement('label'); wrapper.textContent=label;
+    const input=document.createElement('input'); input.value=text; input.maxLength=500; wrapper.append(input); row.append(wrapper);
+  }
+  row.append(action('Eltávolítás',()=>row.remove())); $('product-attributes').append(row);
+}
+$('add-product-attribute').onclick=()=>addAttribute();
+function addPackaging(value='',variant) {
+  const row=document.createElement('div'); row.className='packaging-row';
+  row.dataset.id=variant?.id || '';
+  for(const [key,title,initial] of [['label','Kiszerelés',value],['price','Ár (Ft)',variant?.price ?? ''],['stock','Készlet (db)',variant?.stock ?? 0]]) {
+    const label=document.createElement('label');label.textContent=title;
+    const input=document.createElement('input');input.dataset.field=key;input.value=initial;
+    if(key==='label'){input.maxLength=160;input.placeholder='pl. 250 g';}else{input.type='number';input.min='0';input.step='1';}
+    input.oninput=syncPackagingFields;label.append(input);row.append(label);
+  }
+  row.append(action('Eltávolítás',()=>{row.remove();syncPackagingFields();})); $('product-packaging').append(row);
+  syncPackagingFields();
+}
+function syncPackagingFields(){
+  const rows=[...$('product-packaging').children];
+  const active=rows.filter(row=>row.querySelector('[data-field=label]').value.trim());
+  for(const row of rows)for(const input of row.querySelectorAll('input'))input.required=active.includes(row);
+  for(const key of ['price','stock']){$('products').elements[key].disabled=active.length>0;$('products').elements[key].required=!active.length;}
+}
+$('add-packaging').onclick=()=>addPackaging();
+function addCategoryChild() {
+  const row=document.createElement('div'); row.className='subcategory-row';
+  const label=document.createElement('label'); label.textContent='Alkategória neve';
+  const input=document.createElement('input'); input.type='text'; input.maxLength=160; input.placeholder='pl. Étcsokoládék'; input.setAttribute('list','category-child-suggestions'); input.autocomplete='off'; label.append(input);
+  row.append(label,action('Eltávolítás',()=>row.remove())); $('category-children').append(row);
+  return input;
+}
+$('add-category-child').onclick=()=>addCategoryChild().focus();
+function syncCategoryPath() {
+  const value=$('categories').elements.name.value;
+  const parts=value.split('/'); const query=normalize(parts.pop());
+  let parent=null; let found=true;
+  for(const name of parts.map(part=>part.trim())) {
+    const item=catalog.categories.find(item=>(item.parent || null)===parent && normalize(item.name)===normalize(name));
+    if(!item){found=false;break;} parent=item.id;
+  }
+  const prefix=parts.length ? parts.map(part=>part.trim()).join(' / ')+' / ' : '';
+  const choices=found ? catalog.categories.filter(item=>(item.parent || null)===parent && normalize(item.name).includes(query) && !categoryLabelIds(item).includes(editing.categories)) : [];
+  $('category-path-suggestions').replaceChildren(...choices.map(item=>new Option(item.name,prefix+item.name)));
+  const current=catalog.categories.find(item=>(item.parent || null)===parent && normalize(item.name)===query);
+  $('category-child-suggestions').replaceChildren(...(current ? catalog.categories.filter(item=>item.parent===current.id) : []).map(item=>new Option(item.name,item.name)));
+}
+$('categories').elements.name.oninput=syncCategoryPath;
 function openEditor(table, row) {
   const form = $(table);
   form.reset();
+  if (table === 'products') {
+    $('product-packaging').replaceChildren();
+    const variants=row ? catalog.products.filter(item=>item.details?.sourceParent===row.id && item.details?.sourceArchived!=='1') : [];
+    if(variants.length)for(const variant of variants){
+      const attrs=JSON.parse(variant.details?.attributes || '[]');
+      addPackaging(attrs.map(item=>item.value).join(' · ') || variant.details?.packaging || variant.name,variant);
+    }else{
+      const packaging=(row?.details?.packaging || '').split(/\r?\n/).filter(Boolean);
+      if(packaging.length) for(const value of packaging)addPackaging(value,{price:row.price,stock:row.stock});
+    }
+    syncPackagingFields();
+    $('product-attributes').replaceChildren();
+    const attributes = JSON.parse(row?.details?.attributes || '[]');
+    for (const item of attributes) addAttribute(item.name,item.value);
+  }
+  for (const field of form.querySelectorAll('[name^="detail_"]')) field.value=row?.details?.[field.name.slice(7)] ?? '';
   if (row) {
     editing[table] = row.id;
     form.elements.name.value = row.name;
@@ -59,15 +137,21 @@ function openEditor(table, row) {
       form.elements.weekly.checked = Boolean(row.weekly);
     }
   }
+  if(table === 'categories') {
+    $('category-children').replaceChildren();
+    form.elements.name.value=row ? categoryLabel(row) : '';
+    syncCategoryPath();
+  }
   form.hidden = false;
   form.elements.name.focus();
 }
 
 function render(table) {
   const filters = Object.fromEntries(new FormData($(table+'-filters')));
-  const categories = new Map(catalog.categories.map(row => [row.id,{name:row.name,count:0}]));
+  const categories = new Map(catalog.categories.map(row => [row.id,{name:categoryLabel(row),count:0}]));
   for (const item of catalog.products) categories.get(item.category).count++;
   const rows = catalog[table].filter(row => {
+    if (table === 'products' && (row.details?.sourceType==='variation' || row.details?.sourceArchived==='1')) return false;
     if (!normalize(row.name).includes(normalize(filters.query))) return false;
     if (table === 'categories') {
       const count = categories.get(row.id).count;
@@ -85,15 +169,17 @@ function render(table) {
     if (row.image) {
       const image = document.createElement('img');
       image.className = 'admin-thumbnail';
-      image.src = row.image.startsWith('/media/') ? row.image : '/'+row.image+'.png';
+      image.src = (row.image.startsWith('/media/') || row.image.startsWith('https://')) ? row.image : '/'+row.image+'.png';
       image.alt = '';
+      image.loading = 'lazy';
+      image.decoding = 'async';
       line.append(image);
     }
     const details = document.createElement('span');
     details.className = 'admin-details';
     details.textContent = table === 'products'
       ? row.name+' · '+categories.get(row.category).name+' · '+row.price+' Ft · '+row.stock+' db'
-      : row.name+' · '+categories.get(row.id).count+' termék';
+      : categoryLabel(row)+' · '+categories.get(row.id).count+' termék';
     const actions = document.createElement('div');
     actions.className = 'actions';
     actions.append(action('Szerkesztés',() => openEditor(table,row)),action('Törlés',async () => {
@@ -142,7 +228,10 @@ for (const table of ['products','categories']) {
   form.onsubmit = async event => {
     event.preventDefault();
     const id = editing[table];
-    const data = {name:form.elements.name.value};
+    const details = {...catalog[table].find(row=>row.id===id)?.details,...Object.fromEntries([...form.querySelectorAll('[name^="detail_"]')].map(field=>[field.name.slice(7),field.value.trim()]))};
+    if (table === 'products') details.packaging=[...new Set([...$('product-packaging').querySelectorAll('[data-field=label]')].map(input=>input.value.trim()).filter(Boolean))].join('\n');
+    if (table === 'products') details.attributes=JSON.stringify([...$('product-attributes').children].map(row=>{const inputs=row.querySelectorAll('input');return {name:inputs[0].value.trim(),value:inputs[1].value.trim()};}).filter(item=>item.name && item.value));
+    const data = {name:form.elements.name.value,details};
     if (table === 'products') {
       Object.assign(data,{
         category:form.elements.category.value,
@@ -151,7 +240,13 @@ for (const table of ['products','categories']) {
         weekly:Number(form.elements.weekly.checked),
       });
     }
-    const submit = form.querySelector('button');
+    if(table === 'products') {
+      data.variants=[...$('product-packaging').children].map(row=>({id:row.dataset.id || undefined,label:row.querySelector('[data-field=label]').value.trim(),price:Number(row.querySelector('[data-field=price]').value),stock:Number(row.querySelector('[data-field=stock]').value)})).filter(item=>item.label);
+      if(data.variants.length){data.price=Math.min(...data.variants.map(item=>item.price));data.stock=data.variants.reduce((sum,item)=>sum+item.stock,0);details.sourceType='variable';details.sourcePriceMissing='0';}
+    }
+    if(table === 'categories') Object.assign(data,{path:form.elements.name.value.split('/').map(name=>name.trim()).filter(Boolean),children:[...$('category-children').querySelectorAll('input')].map(input=>input.value.trim()).filter(Boolean)});
+    if(table === 'categories') data.name=data.path.at(-1) || '';
+    const submit = form.querySelector('button[type=submit]') || form.querySelector('button:not([type=button])');
     submit.disabled = true;
     try {
       const file = form.elements.image.files[0];
@@ -335,7 +430,7 @@ function renderOrders() {
   const category = orderFilters.elements.category.value;
   const selected = orders.filter(order => !category || order.lines.some(line => line.category === category));
   const list = $('order-list');
-  list.replaceChildren(...selected.filter(order => Boolean(order.completed) === showCompleted).map(orderEntry));
+  list.replaceChildren(...selected.filter(order => Boolean(order.completed || order.cancelledAt) === showCompleted).map(orderEntry));
   if (!list.children.length) list.textContent = 'Nincs rendelés ebben a nézetben.';
 }
 
@@ -357,7 +452,20 @@ function orderEntry(order) {
   meta.textContent = new Date(order.created).toLocaleString('hu-HU') + ' · ' + new Intl.NumberFormat('hu-HU').format(order.total) + ' Ft';
   const heading = document.createElement('div');
   heading.append(title,meta);
-  const completed = Boolean(order.completed);
+  const statuses = {new:'Új rendelés',preparing:'Összekészítés alatt',shipped:'Feladva',completed:'Teljesítve',cancelled:'Lemondva'};
+  const status = document.createElement('select');
+  status.setAttribute('aria-label','Rendelési állapot');
+  const current = order.status ?? (order.cancelledAt ? 'cancelled' : order.completed ? 'completed' : order.dispatchedAt ? 'shipped' : 'new');
+  status.replaceChildren(...Object.entries(statuses).filter(([key]) => key !== 'cancelled' || current === key).map(([key,text]) => new Option(text,key)));
+  status.value = current;
+  status.disabled = current === 'cancelled';
+  status.onchange = async () => {
+    status.disabled = true;
+    try { await mutate('orders','PUT',order.id,{action:'status',status:status.value}); await loadOrders(); }
+    catch (error) { status.value=current; reportError(error); }
+    finally { status.disabled=current === 'cancelled'; }
+  };
+  heading.append(status);  const completed = Boolean(order.completed);
   const done = action(completed ? 'Visszaállítás' : 'Teljesítve', async () => {
     done.disabled = true;
     try {
@@ -368,8 +476,43 @@ function orderEntry(order) {
       reportError(error);
     } finally { done.disabled = false; }
   });
-  entry.append(heading,action('Részletek',() => showOrder(order)),done);
-  return entry;
+  entry.append(heading,action('Részletek',() => showOrder(order)));
+  if (order.cancelledAt) {
+    const status = document.createElement('span');
+    status.textContent = 'Lemondva';
+    entry.append(status);
+  } else {
+    entry.append(done);
+    for (const [kind,label] of [['dispatch','Feladási értesítő küldése'],['cancel','Rendelés lemondása']]) {
+      if (kind === 'cancel' && order.dispatchedAt) continue;
+      const control = action(kind === 'dispatch' && order.dispatchNotifiedAt ? 'Feladási értesítő sorba állítva' : label,async () => {
+        if (kind === 'dispatch') { openDispatch(order); return; }
+        if (!confirm(label+'?')) return;
+        control.disabled = true;
+        try {
+          await mutate('orders','PUT',order.id,{action:kind});
+          await loadOrders();
+          $('status').textContent = kind === 'cancel' ? 'Rendelés lemondva, készlet visszaállítva.' : 'Feladási értesítő a küldési sorba került.';
+        } catch (error) { reportError(error); }
+        finally { control.disabled = false; }
+      });
+      control.disabled = kind === 'dispatch' && Boolean(order.dispatchNotifiedAt);
+      entry.append(control);
+    }
+  }
+  if (order.completed || order.cancelledAt) {
+    const remove = action('Törlés',async () => {
+      if (!confirm('Végleg törlöd ezt a lezárt rendelést? '+order.id)) return;
+      remove.disabled = true;
+      try {
+        await mutate('orders','DELETE',order.id);
+        await loadOrders();
+        $('status').textContent = 'Lezárt rendelés törölve.';
+      } catch (error) { reportError(error); }
+      finally { remove.disabled = false; }
+    });
+    entry.append(remove);
+  }  return entry;
 }
 
 function showOrder(order) {
@@ -383,7 +526,7 @@ function showOrder(order) {
     const product = catalog.products.find(product => product.id === line.id);
     if (product?.image) {
       const image = document.createElement('img');
-      image.src = product.image.startsWith('/media/') ? product.image : '/' + product.image + '.png';
+      image.src = (product.image.startsWith('/media/') || product.image.startsWith('https://')) ? product.image : '/' + product.image + '.png';
       image.alt = '';
       item.append(image);
     }
@@ -477,4 +620,86 @@ shippingForm.onsubmit = handle(shippingForm.querySelector('button'),async () => 
   }));
   await account('shipping',fees);
   return 'Szállítási és fizetési díjak mentve.';
+});
+let dispatchOrder;
+const dispatchForm = $('dispatch-form');
+function openDispatch(order) {
+  dispatchOrder = order.id;
+  dispatchForm.reset();
+  $('dispatch-recipient').textContent = order.name + ' · ' + order.email;
+  $('dispatch-status').textContent = '';
+  $('dispatch-dialog').showModal();
+}
+dispatchForm.onsubmit = async event => {
+  event.preventDefault();
+  const submit = event.submitter;
+  submit.disabled = true;
+  try {
+    await mutate('orders','PUT',dispatchOrder,{action:'dispatch',message:dispatchForm.elements.message.value});
+    $('dispatch-dialog').close();
+    await loadOrders();
+    $('status').textContent = 'Saját feladási üzenet a küldési sorba került.';
+  } catch (error) { $('dispatch-status').textContent = error.message; }
+  finally { submit.disabled = false; }
+};
+const testOrderForm = $('test-order-form');
+testOrderForm.onsubmit = handle(testOrderForm.querySelector('button'),async () => {
+  await account('test-order',{email:testOrderForm.elements.email.value});
+  showCompleted = false;
+  for (const view of document.querySelectorAll('[data-order-view]')) view.setAttribute('aria-pressed',view.dataset.orderView === 'pending');
+  await loadOrders();
+  return 'Tesztrendelés létrehozva. A feladási értesítőt külön küldheted el.';
+});
+
+let weeklySlots = [];
+async function loadWeekly() {
+  await refresh();
+  weeklySlots = catalog.products.filter(product => product.weekly).slice(0,4).map(product => product.id);
+  while (weeklySlots.length < 4) weeklySlots.push('');
+  $('weekly-options').replaceChildren(...weeklySlots.map((id,index) => {
+    const slot = document.createElement('div');
+    slot.className = 'weekly-slot';
+    const label = document.createElement('label');
+    label.textContent = 'Ajánlat '+(index+1);
+    const input = document.createElement('input');
+    input.type = 'search';
+    input.placeholder = 'Terméknév keresése…';
+    input.autocomplete = 'off';
+    input.value = catalog.products.find(product => product.id === id)?.name ?? '';
+    const results = document.createElement('div');
+    results.className = 'weekly-results';
+    const selected = document.createElement('p');
+    const update = () => {
+      const product = catalog.products.find(product => product.id === weeklySlots[index]);
+      selected.textContent = product ? product.name+' · '+product.price+' Ft' : 'Nincs kiválasztott termék';
+    };
+    const search = () => {
+      const query = normalize(input.value);
+      const matches = query ? catalog.products.filter(product => normalize(product.name).includes(query) && !weeklySlots.some((value,other) => other !== index && value === product.id)).slice(0,8) : [];
+      results.replaceChildren(...matches.map(product => action(product.name+' · '+product.price+' Ft',() => {
+        weeklySlots[index] = product.id;
+        input.value = product.name;
+        results.replaceChildren();
+        update();
+      })));
+      if (query && !matches.length) results.textContent = 'Nincs választható találat.';
+    };
+    input.oninput = () => { weeklySlots[index] = ''; update(); search(); };
+    label.append(input);
+    const clear = action('Törlés',() => {
+      weeklySlots[index] = '';
+      input.value = '';
+      results.replaceChildren();
+      update();
+      input.focus();
+    });
+    update();
+    slot.append(label,selected,results,clear);
+    return slot;
+  }));
+}
+$('weekly-form').onsubmit = handle($('weekly-form').querySelector('button'),async () => {
+  await account('weekly',{ids:weeklySlots.filter(Boolean)});
+  await refresh();
+  return 'Heti ajánlatok mentve.';
 });

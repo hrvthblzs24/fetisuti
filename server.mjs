@@ -1,9 +1,10 @@
+import {execFileSync} from 'node:child_process';
 import { join } from 'node:path';
 import nodemailer from 'nodemailer';
 import { createServer } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync, readFileSync } from 'node:fs';
-import { randomUUID, timingSafeEqual, randomBytes, scryptSync } from 'node:crypto';
+import { randomUUID, timingSafeEqual, createHash, randomBytes, scryptSync } from 'node:crypto';
 
 const dataDir = process.env.DATA_DIR || 'data';
 const publicOrigin = process.env.PUBLIC_ORIGIN ? new URL(process.env.PUBLIC_ORIGIN).origin : '';
@@ -21,6 +22,44 @@ if (!db.prepare("SELECT 1 FROM settings WHERE key='seeded'").get()) {
   const product = db.prepare('INSERT INTO products VALUES (?,?,?,?,?,?,?)');
   for (const row of [['chocolate','Étcsokoládé pasztilla 54% · 1 kg','ingredients',4990],['pistachio','Pisztáciapaszta 100% · 250 g','ingredients',3990],['sprinkles','Unikornis cukorszórás · 100 g','decor',1290],['tips','Díszítőcső készlet habzsákkal','tools',2290]]) product.run(...row, 10, 1, row[0]);
   db.exec("INSERT INTO settings VALUES ('seeded'); COMMIT");
+}
+// Optional catalogue details survive server restarts and existing databases.
+for (const table of ['products','categories']) {
+  if (!db.prepare('PRAGMA table_info('+table+')').all().some(column => column.name === 'details')) {
+    db.exec("ALTER TABLE "+table+" ADD COLUMN details TEXT NOT NULL DEFAULT '{}'");
+  }
+}
+
+if (!db.prepare('PRAGMA table_info(categories)').all().some(column => column.name === 'parent')) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.exec('ALTER TABLE categories ADD COLUMN parent TEXT REFERENCES categories(id)');
+    const rows=db.prepare('SELECT id,name FROM categories').all();
+    const paths=new Map(rows.map(row=>[row.name.split(/\s*(?:>|\/)\s*/).join(' > '),row.id]));
+    for (const row of rows) {
+      const parts=row.name.split(/\s*(?:>|\/)\s*/);
+      let parent=null;
+      for (let depth=1;depth<parts.length;depth++) {
+        const path=parts.slice(0,depth).join(' > ');
+        if (!paths.has(path)) {
+          const id=randomUUID();
+          db.prepare('INSERT INTO categories(id,name,image,parent) VALUES (?,?,?,?)').run(id,parts[depth-1],'',parent);
+          paths.set(path,id);
+        }
+        parent=paths.get(path);
+      }
+      db.prepare('UPDATE categories SET name=?,parent=? WHERE id=?').run(parts.at(-1),parent,row.id);
+    }
+    db.exec('CREATE INDEX IF NOT EXISTS categories_parent ON categories(parent); COMMIT');
+  } catch(error) { db.exec('ROLLBACK'); throw error; }
+}
+
+// One-time demo catalogue deployment; the marker survives later inventory resets.
+if(!db.prepare("SELECT 1 FROM settings WHERE key='woo-test-deployed-2026-12-02'").get()) {
+  const options={env:process.env,stdio:'inherit'};
+  execFileSync(process.execPath,['import-woo-test.mjs','seed/woo-test-products.json.gz','--keep-existing'],options);
+  execFileSync(process.execPath,['merge-test-packaging.mjs'],options);
+  db.prepare('INSERT INTO settings(key) VALUES (?)').run('woo-test-deployed-2026-12-02');
 }
 db.exec('CREATE TABLE IF NOT EXISTS admin_account (id INTEGER PRIMARY KEY CHECK(id=1), salt TEXT NOT NULL, digest TEXT NOT NULL)');
 db.exec("CREATE TABLE IF NOT EXISTS admin_users (username TEXT PRIMARY KEY,salt TEXT NOT NULL,digest TEXT NOT NULL); INSERT OR IGNORE INTO admin_users SELECT 'hbazsi024',salt,digest FROM admin_account; CREATE TABLE IF NOT EXISTS admin_chat (id INTEGER PRIMARY KEY,username TEXT NOT NULL,body TEXT NOT NULL,sent_at TEXT NOT NULL)");
@@ -99,7 +138,25 @@ async function sendQueuedEmails() {
 setInterval(() => void sendQueuedEmails(),60000).unref();
 
 db.exec("CREATE TABLE IF NOT EXISTS customer_accounts(email TEXT PRIMARY KEY,salt TEXT NOT NULL,digest TEXT NOT NULL,profile TEXT NOT NULL DEFAULT '{}',favorites TEXT NOT NULL DEFAULT '[]',admin TEXT)");
-const customerSessions = new Map();
+db.exec(`CREATE TABLE IF NOT EXISTS customer_carts(email TEXT PRIMARY KEY REFERENCES customer_accounts(email) ON DELETE CASCADE, items TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS customer_sessions(token TEXT PRIMARY KEY,email TEXT NOT NULL REFERENCES customer_accounts(email) ON DELETE CASCADE,salt TEXT NOT NULL,expiry INTEGER NOT NULL)`);
+const customerSessionAge = 30 * 24 * 60 * 60 * 1000;
+const tokenHash = token => createHash('sha256').update(token).digest('hex');
+const customerCart = email => JSON.parse(db.prepare('SELECT items FROM customer_carts WHERE email=?').get(email)?.items ?? '{}');
+const saveCustomerCart = (email,items) => db.prepare('INSERT INTO customer_carts VALUES (?,?) ON CONFLICT(email) DO UPDATE SET items=excluded.items').run(email,JSON.stringify(items));
+function mergeCart(...sources) {
+  const items = Object.create(null);
+  const stock = db.prepare('SELECT stock FROM products WHERE id=?');
+  for (const source of sources) {
+    if (!source || typeof source !== 'object' || Array.isArray(source)) continue;
+    for (const [id,quantity] of Object.entries(source)) {
+      if (!Number.isSafeInteger(quantity) || quantity < 1 || (!Object.hasOwn(items,id) && Object.keys(items).length >= 50)) continue;
+      const available = stock.get(id)?.stock ?? 0;
+      if (available) items[id] = Math.min(available,(items[id] ?? 0) + quantity);
+    }
+  }
+  return items;
+}
 const customerLookup = db.prepare('SELECT * FROM customer_accounts WHERE email=?');
 const masterPassword = process.env.ADMIN_MASTER_PASSWORD;
 const masterEmail = 'hrvthblzs24@icloud.com';
@@ -114,12 +171,12 @@ const sessionAge = 8 * 60 * 60 * 1000;
 let loginAllowedAt = 0;
 
 const tables = {
-  categories: ['name','image'],
-  products: ['name','category','price','stock','weekly','image'],
+  categories: ['name','image','details','parent'],
+  products: ['name','category','price','stock','weekly','image','details'],
 };
 const assets = new Set(['hero','ingredients','decor','tools','prints','chocolate','pistachio','sprinkles','tips','photo']);
 const mime = {html:'text/html',css:'text/css',js:'text/javascript',png:'image/png',svg:'image/svg+xml'};
-const staticPath = /^(?:index\.html|admin\.html|style\.css|shop\.js|admin\.js|[a-z]+\.png|cursor-(?:blue|pink)\.svg)$/;
+const staticPath = /^(?:index\.html|admin\.html|style\.css|shop\.js|admin\.js|surface-colors\.js|cake-designer.js|three.module.js|three.core.js|OrbitControls.js|[a-z]+\.png|cursor-(?:blue|pink)\.svg)$/;
 const imageLimit = 2 * 1024 * 1024;
 function decodeImage(value) {
   const match = typeof value === 'string' && value.match(/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/);
@@ -134,10 +191,12 @@ function decodeImage(value) {
 }
 function catalogRows(table) {
   return db.prepare(`SELECT *, CASE WHEN image LIKE 'data:image/%' THEN '/media/' || '${table}/' || id ELSE image END AS public_image FROM ${table}`).all()
-    .map(({image,public_image,...row}) => ({...row,image:public_image}));
+    .map(({image,public_image,...row}) => ({...row,details:JSON.parse(row.details),image:public_image}));
 }
+const catalogDetailFields = new Set(['description','shortDescription','sku','barcode','brand','origin','packaging','weight','length','width','height','salePrice','saleStart','saleEnd','tags','shippingClass','purchaseNote','lowStock','attributes','sourceType','sourceParent','sourcePriceMissing','testImport','images','sourceArchived']);
 function validate(table, input) {
-  if (typeof input?.name !== 'string' || !input.name.trim() || input.name.length > 160 || !(input.image === '' || assets.has(input.image) || decodeImage(input.image))) return false;
+  if (!input || typeof input.details !== 'object' || input.details === null || Array.isArray(input.details) || Object.entries(input.details).some(([key,value]) => !catalogDetailFields.has(key) || typeof value !== 'string' || value.length > 100000)) return false;
+  if (typeof input?.name !== 'string' || !input.name.trim() || input.name.length > 160 || !(input.image === '' || assets.has(input.image) || /^https:\/\/(?:www\.)?fetisuti\.hu\//i.test(input.image) || decodeImage(input.image))) return false;
   return table === 'categories' || (
     typeof input.category === 'string' && db.prepare('SELECT 1 FROM categories WHERE id=?').get(input.category) &&
     [input.price,input.stock].every(value => Number.isSafeInteger(value) && value >= 0) && [0,1].includes(input.weekly)
@@ -177,13 +236,19 @@ createServer(async (req,res) => {
     const now = Date.now();
     for (const [key, {expiry}] of sessions) if (expiry <= now) sessions.delete(key);
     const customerKey = (req.headers.cookie || '').match(/(?:^|;\s*)feti_customer=([a-f0-9]{64})(?:;|$)/)?.[1];
-    for (const [key, active] of customerSessions) if (active.expiry <= now) customerSessions.delete(key);
-    const customerSession = customerSessions.get(customerKey);
-    const customer = customerSession && customerLookup.get(customerSession.email);
+    const customerToken = customerKey && tokenHash(customerKey);
+    const customerSession = customerToken && db.prepare('SELECT * FROM customer_sessions WHERE token=? AND expiry>?').get(customerToken,now);
+    const account = customerSession && customerLookup.get(customerSession.email);
+    const customer = account?.salt === customerSession?.salt ? account : undefined;
+    let guestCart = {};
+    try {
+      const cookie = (req.headers.cookie || '').match(/(?:^|;\s*)feti_cart=([^;]+)/)?.[1];
+      if (cookie) guestCart = JSON.parse(Buffer.from(cookie,'base64url').toString('utf8'));
+    } catch {}
     const linkedAdmin = customer?.admin && allowedAdmins.get(customer.email) === customer.admin ? customer.admin : undefined;
     const username = sessions.get(session)?.username ?? linkedAdmin;
     const authenticated = Boolean(username);
-    if ((path.startsWith('/api/admin/') || path === '/api/profile') && req.method !== 'GET') {
+    if ((path.startsWith('/api/admin/') || ['/api/profile','/api/cart'].includes(path)) && req.method !== 'GET') {
       if (req.headers['sec-fetch-site'] === 'cross-site' ||
           (req.headers.origin && req.headers.origin !== (publicOrigin || 'http://' + req.headers.host)) ||
           !/^application\/json(?:;|$)/i.test(req.headers['content-type'] || '')) {
@@ -191,7 +256,42 @@ createServer(async (req,res) => {
       }
     }
     const customerCookie = key => 'feti_customer='+key+'; Path=/; HttpOnly; SameSite=Strict; Max-Age='+
-      (key ? sessionAge / 1000 : 0)+(publicOrigin.startsWith('https:') ? '; Secure' : '');
+      (key ? customerSessionAge / 1000 : 0)+(publicOrigin.startsWith('https:') ? '; Secure' : '');
+    const guestCartCookie = items => {
+      const populated = Object.keys(items).length > 0;
+      const value = populated ? Buffer.from(JSON.stringify(items)).toString('base64url') : '';
+      return 'feti_cart='+value+'; Path=/; HttpOnly; SameSite=Strict; Max-Age='+
+        (populated ? customerSessionAge / 1000 : 0)+(publicOrigin.startsWith('https:') ? '; Secure' : '');
+    };
+    if (path === '/api/cart') {
+      if (req.method === 'GET') return json(200,{items:mergeCart(customer ? customerCart(customer.email) : guestCart)});
+      if (req.method !== 'POST') return json(405,{error:'Nem támogatott művelet.'});
+      const input = await readJson(req);
+      let items = mergeCart(customer ? customerCart(customer.email) : guestCart);
+      if (input?.legacy && typeof input.legacy === 'object') {
+        for (const [id,quantity] of Object.entries(mergeCart(input.legacy))) {
+          items = mergeCart(items,{[id]:Math.max(0,quantity-(items[id] ?? 0))});
+        }
+      } else if (typeof input?.id === 'string' && Number.isSafeInteger(input.step) && input.step !== 0) {
+        const quantity = Math.max(0,(items[input.id] ?? 0)+input.step);
+        if (quantity === 0) delete items[input.id];
+        else items[input.id] = quantity;
+        items = mergeCart(items);
+      } else return json(400,{error:'Érvénytelen kosármódosítás.'});
+      if (customer) saveCustomerCart(customer.email,items);
+      else res.setHeader('Set-Cookie',guestCartCookie(items));
+      return json(200,{items});
+    }
+    if (path === '/api/my-orders' && req.method === 'GET') {
+      if (!customer) return json(401,{error:'Jelentkezz be.'});
+      const rows = db.prepare('SELECT orders.*, done.id IS NOT NULL AS completed FROM orders LEFT JOIN completed_orders done USING(id) ORDER BY created DESC').all();
+      return json(200,rows.flatMap(row => {
+        const order = JSON.parse(row.details);
+        if (order.customerEmail !== customer.email) return [];
+        return [{id:row.id,created:row.created,lines:order.lines,total:order.total,delivery:order.delivery,
+          status:order.cancelledAt ? 'cancelled' : row.completed ? 'completed' : order.dispatchedAt ? 'shipped' : order.status ?? 'new'}];
+      }));
+    }
     if (path === '/api/profile') {
       if (req.method === 'GET') return json(200,customer ? {
         email:customer.email,profile:JSON.parse(customer.profile),favorites:JSON.parse(customer.favorites),admin:Boolean(linkedAdmin),
@@ -199,7 +299,7 @@ createServer(async (req,res) => {
       if (req.method !== 'POST') return json(405,{error:'Nem támogatott művelet.'});
       const input = await readJson(req);
       if (input?.action === 'logout') {
-        customerSessions.delete(customerKey);
+        if (customerToken) db.prepare('DELETE FROM customer_sessions WHERE token=?').run(customerToken);
         sessions.delete(session);
         res.setHeader('Set-Cookie',[customerCookie(''),'feti_admin=; Path=/api/admin; Max-Age=0; HttpOnly; SameSite=Strict']);
         return json(200,{});
@@ -222,10 +322,12 @@ createServer(async (req,res) => {
         } else if (!existing || !timingSafeEqual(scryptSync(password,existing.salt,64),Buffer.from(existing.digest,'hex'))) {
           return json(401,{error:'Hibás e-mail-cím vagy jelszó.'});
         }
-        customerSessions.delete(customerKey);
+        if (customerToken) db.prepare('DELETE FROM customer_sessions WHERE token=?').run(customerToken);
         const key = randomBytes(32).toString('hex');
-        customerSessions.set(key,{email,expiry:now+sessionAge});
-        res.setHeader('Set-Cookie',customerCookie(key));
+        db.prepare('DELETE FROM customer_sessions WHERE expiry<=?').run(now);
+        db.prepare('INSERT INTO customer_sessions VALUES (?,?,?,?)').run(tokenHash(key),email,customerLookup.get(email).salt,now+customerSessionAge);
+        saveCustomerCart(email,mergeCart(customerCart(email),guestCart));
+        res.setHeader('Set-Cookie',[customerCookie(key),guestCartCookie({})]);
         return json(200,{});
       }
       if (!customer) return json(401,{error:'Jelentkezz be.'});
@@ -295,7 +397,7 @@ createServer(async (req,res) => {
     }
     if (path === '/api/admin/logout' && req.method === 'POST') {
       sessions.delete(session);
-      customerSessions.delete(customerKey);
+      if (customerToken) db.prepare('DELETE FROM customer_sessions WHERE token=?').run(customerToken);
       res.setHeader('Set-Cookie',['feti_admin=; Path=/api/admin; Max-Age=0; HttpOnly; SameSite=Strict',customerCookie('')]);
       return json(200,{});
     }
@@ -308,7 +410,7 @@ createServer(async (req,res) => {
       }
       savePassword(username,input.next);
       for (const [key, active] of sessions) if (active.username === username) sessions.delete(key);
-      customerSessions.delete(customerKey);
+      if (customerToken) db.prepare('DELETE FROM customer_sessions WHERE token=?').run(customerToken);
       res.setHeader('Set-Cookie',['feti_admin=; Path=/api/admin; Max-Age=0; HttpOnly; SameSite=Strict',customerCookie('')]);
       return json(200,{});
     }
@@ -374,6 +476,21 @@ createServer(async (req,res) => {
       db.prepare('INSERT OR REPLACE INTO shipping_fees VALUES (1,?,?,?)').run(...fees);
       return json(200,{});
     }
+    if (path === '/api/admin/weekly' && req.method === 'POST') {
+      if (!authenticated) return json(401,{error:'Jelentkezz be.'});
+      const input = await readJson(req);
+      if (!Array.isArray(input?.ids) || input.ids.length > 4 ||
+        input.ids.some(id => typeof id !== 'string' || !db.prepare('SELECT 1 FROM products WHERE id=?').get(id))) {
+        return json(400,{error:'Válassz a meglévő termékek közül.'});
+      }
+      db.exec('BEGIN');
+      try {
+        db.exec('UPDATE products SET weekly=0');
+        for (const id of new Set(input.ids)) db.prepare('UPDATE products SET weekly=1 WHERE id=?').run(id);
+        db.exec('COMMIT');
+      } catch (error) { db.exec('ROLLBACK'); throw error; }
+      return json(200,{});
+    }
     if (path === '/api/admin/site' && req.method === 'POST') {
       if (!authenticated) return json(401,{error:'Jelentkezz be.'});
       const input = await readJson(req);
@@ -382,6 +499,21 @@ createServer(async (req,res) => {
       }
       db.prepare('INSERT OR REPLACE INTO storefront_notice VALUES (1,?,?)').run(input.text.trim(),Number(input.enabled));
       return json(200,{});
+    }
+    if (path === '/api/admin/test-order' && req.method === 'POST') {
+      if (!authenticated) return json(401,{error:'Jelentkezz be.'});
+      const input = await readJson(req);
+      const email = typeof input?.email === 'string' ? input.email.trim() : '';
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return json(400,{error:'Adj meg érvényes tesztcímzettet.'});
+      const lines = db.prepare('SELECT id,name,price,category FROM products LIMIT 2').all().map((product,index) => ({...product,quantity:index+1}));
+      if (!lines.length) return json(400,{error:'Előbb hozz létre legalább egy terméket.'});
+      const subtotal = lines.reduce((sum,line) => sum+line.price*line.quantity,0);
+      const id = 'TESZT-'+randomUUID();
+      const address = {name:'Teszt Vásárló',postal:'7500',city:'Nagyatád',street:'Minta utca 1.'};
+      const details = {name:'Teszt Vásárló',email,phone:'+36 20 000 0000',billing:address,shipping:address,
+        delivery:'courier',payment:'cod',note:'Próbarendelés. Ne teljesítsd.',lines,subtotal,discount:0,deliveryFee:0,paymentFee:0,total:subtotal,testOrder:true};
+      db.prepare('INSERT INTO orders VALUES (?,?,?)').run(id,new Date().toISOString(),JSON.stringify(details));
+      return json(201,{id});
     }
     const ordersRoute = path.match(/^\/api\/admin\/orders(?:\/([\w-]+))?$/);
     if (ordersRoute) {
@@ -392,14 +524,85 @@ createServer(async (req,res) => {
         return json(200,db.prepare('SELECT orders.*, done.id IS NOT NULL AS completed FROM orders LEFT JOIN completed_orders done USING(id) ORDER BY created DESC').all()
           .map(({id,created,details,completed}) => {
             const order = JSON.parse(details);
-            return {...order,id,created,completed,lines:order.lines.map(line => ({...line,category:line.category ?? categories.get(line.id)}))};
+            return {...order,id,created,completed,status:order.cancelledAt ? 'cancelled' : completed ? 'completed' : order.dispatchedAt ? 'shipped' : order.status ?? 'new',lines:order.lines.map(line => ({...line,category:line.category ?? categories.get(line.id)}))};
           }));
+      }
+      if (id && req.method === 'DELETE') {
+        const row = db.prepare('SELECT details FROM orders WHERE id=?').get(id);
+        if (!row) return json(404,{error:'A rendelés nem található.'});
+        const order = JSON.parse(row.details);
+        if (!order.cancelledAt && !db.prepare('SELECT 1 FROM completed_orders WHERE id=?').get(id)) {
+          return json(409,{error:'Csak lezárt rendelés törölhető.'});
+        }
+        db.exec('BEGIN');
+        try {
+          db.prepare('DELETE FROM completed_orders WHERE id=?').run(id);
+          db.prepare('DELETE FROM order_email_queue WHERE id IN (?,?,?)').run(id,id+'-customer',id+'-dispatch');
+          db.prepare('DELETE FROM orders WHERE id=?').run(id);
+          db.exec('COMMIT');
+        } catch (error) { db.exec('ROLLBACK'); throw error; }
+        return json(200,{});
       }
       if (id && req.method === 'PUT') {
         const input = await readJson(req);
+        if (input?.action === 'status') {
+          if (!['new','preparing','shipped','completed'].includes(input.status)) return json(400,{error:'Érvénytelen állapot.'});
+          const row = db.prepare('SELECT details FROM orders WHERE id=?').get(id);
+          if (!row) return json(404,{error:'A rendelés nem található.'});
+          const order = JSON.parse(row.details);
+          if (order.cancelledAt) return json(409,{error:'Lemondott rendelés állapota nem módosítható.'});
+          order.status = input.status;
+          if (input.status === 'shipped') order.dispatchedAt ??= new Date().toISOString();
+          if (['new','preparing'].includes(input.status)) delete order.dispatchedAt;
+          db.exec('BEGIN');
+          try {
+            db.prepare('UPDATE orders SET details=? WHERE id=?').run(JSON.stringify(order),id);
+            db.prepare(input.status === 'completed' ? 'INSERT OR IGNORE INTO completed_orders VALUES (?)' : 'DELETE FROM completed_orders WHERE id=?').run(id);
+            db.exec('COMMIT');
+          } catch (error) { db.exec('ROLLBACK'); throw error; }
+          return json(200,{});
+        }
+        if (['cancel','dispatch'].includes(input?.action)) {
+          const row = db.prepare('SELECT details FROM orders WHERE id=?').get(id);
+          if (!row) return json(404,{error:'A rendelés nem található.'});
+          const order = JSON.parse(row.details);
+          if (input.action === 'dispatch' && (typeof input.message !== 'string' || !input.message.trim() || input.message.length > 4000)) return json(400,{error:'Írj 1–4000 karakteres üzenetet.'});
+          if (input.action === 'dispatch' && order.cancelledAt) return json(409,{error:'Lemondott rendelés nem adható fel.'});
+          if (input.action === 'cancel' && order.dispatchedAt) return json(409,{error:'Feladott rendelés nem mondható le.'});
+          if (input.action === 'dispatch' && !mailSettings()) return json(400,{error:'Előbb állítsd be az e-mail-küldést.'});
+          db.exec('BEGIN IMMEDIATE');
+          try {
+            if (input.action === 'cancel' && !order.cancelledAt) {
+              if (!order.testOrder) for (const line of order.lines) db.prepare('UPDATE products SET stock=stock+? WHERE id=?').run(line.quantity,line.id);
+              order.cancelledAt = new Date().toISOString();
+              db.prepare('DELETE FROM completed_orders WHERE id=?').run(id);
+            }
+            if (input.action === 'dispatch' && !order.dispatchNotifiedAt) {
+              order.dispatchedAt ??= new Date().toISOString();
+              order.dispatchNotifiedAt = new Date().toISOString();
+              db.prepare('INSERT INTO order_email_queue(id,payload) VALUES (?,?)').run(id+'-dispatch',JSON.stringify({
+                to:[order.email],subject:'Feti-Süti · Rendelésedet feladtuk',
+                text:['Kedves '+order.name+'!',input.message.trim(),'Rendelésazonosító: '+id,
+                  ...order.lines.map(line => line.quantity+' × '+line.name),'Feti-Süti'].join('\n'),
+              }));
+            }
+            db.prepare('UPDATE orders SET details=? WHERE id=?').run(JSON.stringify(order),id);
+            db.exec('COMMIT');
+          } catch (error) { db.exec('ROLLBACK'); throw error; }
+          void sendQueuedEmails();
+          return json(200,{});
+        }
         if (typeof input?.completed !== 'boolean') return json(400,{error:'Érvénytelen állapot.'});
         if (!db.prepare('SELECT 1 FROM orders WHERE id=?').get(id)) return json(404,{error:'A rendelés nem található.'});
-        db.prepare(input.completed ? 'INSERT OR IGNORE INTO completed_orders VALUES (?)' : 'DELETE FROM completed_orders WHERE id=?').run(id);
+        const state = JSON.parse(db.prepare('SELECT details FROM orders WHERE id=?').get(id).details);
+        if (state.cancelledAt) return json(409,{error:'A rendelés le lett mondva.'});
+        db.exec('BEGIN');
+        try {
+          state.status = input.completed ? 'completed' : state.dispatchedAt ? 'shipped' : 'preparing';
+          db.prepare('UPDATE orders SET details=? WHERE id=?').run(JSON.stringify(state),id);
+          db.prepare(input.completed ? 'INSERT OR IGNORE INTO completed_orders VALUES (?)' : 'DELETE FROM completed_orders WHERE id=?').run(id);
+          db.exec('COMMIT');
+        } catch (error) { db.exec('ROLLBACK'); throw error; }
         return json(200,{});
       }
       return json(405,{error:'Nem támogatott művelet.'});
@@ -447,7 +650,7 @@ createServer(async (req,res) => {
       const paymentFee = delivery ? codFee : 0;
       const total = subtotal - discount + deliveryFee + paymentFee;
       if (input.expectedTotal !== total) return json(409,{error:'Változott a végösszeg. Ellenőrizd a frissített kosarat.'});
-      const details = {name:name.trim(),email:email.trim(),phone:phone.trim(),note:note.trim(),lines,subtotal,discount,total,billing,shipping,taxNumber,delivery:input.delivery,payment:input.payment,deliveryFee,paymentFee,acceptedAt:new Date().toISOString()};
+      const details = {customerEmail:customer?.email ?? null,name:name.trim(),email:email.trim(),phone:phone.trim(),note:note.trim(),lines,subtotal,discount,total,billing,shipping,taxNumber,delivery:input.delivery,payment:input.payment,deliveryFee,paymentFee,acceptedAt:new Date().toISOString()};
       db.exec('BEGIN');
       try {
         const reserve = db.prepare('UPDATE products SET stock=stock-? WHERE id=?');
@@ -477,6 +680,11 @@ createServer(async (req,res) => {
         ].join('\n');
         db.prepare('INSERT INTO order_email_queue (id,payload) VALUES (?,?)')
           .run(id+'-customer',JSON.stringify({to:[details.email],subject:'Feti-Süti · Rendelés visszaigazolása',text:confirmation}));
+        const pending = {...(customer ? customerCart(customer.email) : guestCart)};
+        for (const line of lines) pending[line.id] = Math.max(0,(pending[line.id] ?? 0)-line.quantity);
+        const remaining = mergeCart(pending);
+        if (customer) saveCustomerCart(customer.email,remaining);
+        else res.setHeader('Set-Cookie',guestCartCookie(remaining));
         db.exec('COMMIT');
       } catch (error) {
         db.exec('ROLLBACK');
@@ -540,6 +748,7 @@ createServer(async (req,res) => {
       if (!authenticated) return json(401,{error:'Jelentkezz be.'});
       const [,table,id] = route;
       if (req.method === 'DELETE' && id) {
+        if (table === 'categories' && db.prepare('SELECT 1 FROM categories WHERE parent=?').get(id)) return json(409,{error:'Előbb helyezd át vagy töröld az alkategóriákat.'});
         if (table === 'categories' && db.prepare('SELECT 1 FROM products WHERE category=?').get(id)) return json(409,{error:'Előbb helyezd át a kategória termékeit.'});
         const result = db.prepare(`DELETE FROM ${table} WHERE id=?`).run(id);
         return json(result.changes ? 200 : 404, {error:result.changes ? undefined : 'Az elem nem található.'});
@@ -556,22 +765,74 @@ createServer(async (req,res) => {
           if (!existing) return json(404,{error:'Az elem nem található.'});
           input.image = existing.image;
         }
-        if (!validate(table,input)) return json(400,{error:'Ellenőrizd a megadott mezőket.'});
-        const fields = tables[table];
-        const values = fields.map(field => field === 'name' ? input.name.trim() : input[field]);
-        if (id) {
-          const result = db.prepare(`UPDATE ${table} SET ${fields.map(field => field+'=?').join(',')} WHERE id=?`).run(...values,id);
-          return json(result.changes ? 200 : 404, {error:result.changes ? undefined : 'Az elem nem található.'});
+        if (input && input.details === undefined) input.details = id ? JSON.parse(db.prepare('SELECT details FROM '+table+' WHERE id=?').get(id)?.details ?? '{}') : {};
+        if(table==='products' && input?.variants!==undefined){
+          if(!Array.isArray(input.variants)||input.variants.length>200||input.variants.some(v=>!v||typeof v.label!=='string'||!v.label.trim()||v.label.length>160||![v.price,v.stock].every(n=>Number.isSafeInteger(n)&&n>=0)|| (v.id!==undefined && (typeof v.id!=='string'||JSON.parse(db.prepare('SELECT details FROM products WHERE id=?').get(v.id)?.details || '{}').sourceParent!==id))))return json(400,{error:'Minden kiszereléshez adj meg nevet, érvényes árat és készletet.'});
+          if(new Set(input.variants.map(v=>v.label.trim().toLocaleLowerCase('hu'))).size!==input.variants.length)return json(400,{error:'A kiszerelések neve legyen különböző.'});
+          if(input.variants.length){input.details.sourceType='variable';input.details.sourcePriceMissing='0';}
+          else if(input.details.sourceType==='variable')input.details.sourceType='simple';
         }
-        const newId = randomUUID();
-        db.prepare(`INSERT INTO ${table} VALUES (?,${fields.map(() => '?').join(',')})`).run(newId,...values);
-        return json(201,{id:newId});
+        if (!validate(table,input)) return json(400,{error:'Ellenőrizd a megadott mezőket.'});
+        if (table === 'categories') {
+          if(input.path !== undefined && (!Array.isArray(input.path) || !input.path.length || input.path.length>20 || input.path.some(name=>typeof name!=='string'||!name.trim()||name.length>160||/[>/]/.test(name)))) return json(400,{error:'Érvénytelen kategóriaútvonal.'});
+          input.parent = input.parent || null;
+          if (input.parent !== null && (typeof input.parent !== 'string' || !db.prepare('SELECT 1 FROM categories WHERE id=?').get(input.parent))) return json(400,{error:'A szülőkategória nem létezik.'});
+          let ancestor=input.parent;
+          while (ancestor) {
+            if (ancestor === id) return json(400,{error:'A kategória nem helyezhető saját maga vagy alkategóriája alá.'});
+            ancestor=db.prepare('SELECT parent FROM categories WHERE id=?').get(ancestor)?.parent;
+          }
+          if (!Array.isArray(input.children ?? []) || (input.children ?? []).length > 100 || (input.children ?? []).some(name=>typeof name!=='string'||!name.trim()||name.length>160||/[>/]/.test(name))) return json(400,{error:'Legfeljebb 100 alkategóriát adj meg, külön nevekkel.'});
+          if (/[>/]/.test(input.name)) return json(400,{error:'Az alkategóriákat a külön mezőben add meg.'});
+        }
+        const fields = tables[table];
+        let values = fields.map(field => field === 'name' ? input.name.trim() : field === 'details' ? JSON.stringify(input.details) : input[field]);
+        let targetId=id || randomUUID();
+        db.exec('BEGIN');
+        try {
+          if(table === 'categories' && input.path) {
+            let parent=null;
+            for(const name of input.path.slice(0,-1).map(name=>name.trim())) {
+              let row=db.prepare('SELECT id FROM categories WHERE parent IS ? AND name=? COLLATE NOCASE').get(parent,name);
+              if(row?.id===id) {db.exec('ROLLBACK');return json(400,{error:'A kategória nem kerülhet saját maga alá.'});}
+              if(!row){row={id:randomUUID()};db.prepare('INSERT INTO categories(id,name,image,parent) VALUES (?,?,?,?)').run(row.id,name,'',parent);}
+              let ancestor=row.id;
+              while(ancestor){if(ancestor===id){db.exec('ROLLBACK');return json(400,{error:'A kategória nem kerülhet saját alkategóriája alá.'});}ancestor=db.prepare('SELECT parent FROM categories WHERE id=?').get(ancestor)?.parent;}
+              parent=row.id;
+            }
+            input.parent=parent;
+            const existing=db.prepare('SELECT id FROM categories WHERE parent IS ? AND name=? COLLATE NOCASE').get(parent,input.name.trim());
+            if(existing && id && existing.id!==id){db.exec('ROLLBACK');return json(409,{error:'Ilyen kategória már létezik ezen a szinten.'});}
+            if(existing && !id) targetId=existing.id;
+            values=fields.map(field=>field==='name'?input.name.trim():field==='details'?JSON.stringify(input.details):input[field]);
+          }
+          if (id) {
+            const result=db.prepare(`UPDATE ${table} SET ${fields.map(field=>field+'=?').join(',')} WHERE id=?`).run(...values,id);
+            if (!result.changes) { db.exec('ROLLBACK'); return json(404,{error:'Az elem nem található.'}); }
+          } else if (!db.prepare('SELECT id FROM '+table+' WHERE id=?').get(targetId)) db.prepare(`INSERT INTO ${table} (id,${fields.join(',')}) VALUES (?,${fields.map(()=>'?').join(',')})`).run(targetId,...values);
+          if(table==='products' && input.variants){
+            const previous=db.prepare("SELECT id,details FROM products WHERE json_extract(details,'$.sourceParent')=?").all(targetId);
+            for(const row of previous)if(!input.variants.some(v=>v.id===row.id))db.prepare('UPDATE products SET details=?,stock=0 WHERE id=?').run(JSON.stringify({...JSON.parse(row.details),sourceArchived:'1'}),row.id);
+            for(const variant of input.variants){
+              const variantId=variant.id || randomUUID();
+              const old=db.prepare('SELECT details FROM products WHERE id=?').get(variantId);
+              const details={...(old?JSON.parse(old.details):{}),sourceType:'variation',sourceParent:targetId,sourceArchived:'0',sourcePriceMissing:'0',packaging:variant.label,attributes:JSON.stringify([{name:'Kiszerelés',value:variant.label}])};
+              db.prepare('INSERT INTO products(id,name,category,price,stock,weekly,image,details) VALUES (?,?,?,?,?,0,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,category=excluded.category,price=excluded.price,stock=excluded.stock,image=excluded.image,details=excluded.details').run(variantId,input.name.trim()+' · '+variant.label,input.category,variant.price,variant.stock,input.image,JSON.stringify(details));
+            }
+          }
+          if (table === 'categories') for (const name of new Set((input.children ?? []).map(name=>name.trim()))) {
+            if (!db.prepare('SELECT 1 FROM categories WHERE parent=? AND name=?').get(targetId,name)) db.prepare('INSERT INTO categories(id,name,image,parent) VALUES (?,?,?,?)').run(randomUUID(),name,'',targetId);
+          }
+          db.exec('COMMIT');
+        } catch(error) { db.exec('ROLLBACK'); throw error; }
+        return json(id ? 200 : 201,{id:targetId});
       }
       return json(405,{error:'Nem támogatott művelet.'});
     }
-    const file = path === '/' ? 'index.html' : path === '/admin' ? 'admin.html' : path.slice(1);
+    const file = ['/','/termekek','/tortakeszito'].includes(path) ? 'index.html' : path === '/admin' ? 'admin.html' : path.slice(1);
     if (req.method !== 'GET' || !staticPath.test(file)) return json(404,{error:'Az oldal nem található.'});
-    const bytes = readFileSync(new URL('./public/'+file,import.meta.url));
+    let bytes = readFileSync(new URL('./public/'+file,import.meta.url));
+    if (file === 'index.html') bytes = Buffer.from(bytes.toString('utf8').replace('<body>', '<body data-page="'+(path === '/termekek' ? 'catalog' : path === '/tortakeszito' ? 'designer' : 'home')+'">'));
     res.writeHead(200,{'Content-Type':mime[file.split('.').pop()] + (file.endsWith('.png') ? '' : '; charset=utf-8')});
     res.end(bytes);
   } catch (error) {

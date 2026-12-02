@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="hu"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Feti-Süti | Cukrász alapanyagok és kellékek</title><link rel="stylesheet" href="/style.css?v=cursor-contrast"></head>
+<html lang="hu"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Feti-Süti | Cukrász alapanyagok és kellékek</title><link rel="stylesheet" href="/style.css?v=clean-category-controls"></head>
 <body>
 <svg width="0" height="0" aria-hidden="true" style="position:absolute">
   <filter id="drop-gloss" filterUnits="userSpaceOnUse" x="0" y="-4" width="100%" height="60" color-interpolation-filters="sRGB">
@@ -34,21 +34,56 @@
 </svg>
 
 
-<header><div class="masthead wrap"><div class="brand"><a class="logo" href="/"><img src="/logo.png" width="1280" height="330" alt="Feti-Süti – Cukrász alapanyagok és kellékek"></a></div><div class="top"><a id="profile-admin" class="button" href="/admin" hidden>Vezérlőpult</a><button id="open-cart" class="outline">Kosár <span id="count">0</span></button></div><nav><a href="#catalog">Termékek</a><a href="#weekly">Heti ajánlatok</a><a href="#custom">Ostya- és cukorlap</a><a href="#contact">Kapcsolat</a><button type="button" class="nav-search" aria-haspopup="dialog" id="open-search">Keresés</button><button class="nav-search" id="open-favorites" type="button">Kedvencek</button><button class="nav-search" id="open-profile" type="button">Fiók</button></nav></div><aside id="shop-notice" hidden aria-label="Közlemény"><div class="notice-track"><span></span></div></aside></header><dialog id="search-dialog" aria-labelledby="search-title"><form method="dialog"><button class="outline close" aria-label="Bezárás">×</button></form><h2 id="search-title">Termékkeresés</h2><form id="search" role="search"><span class="search-icon" aria-hidden="true"></span><input autocomplete="off" aria-label="Termék keresése" placeholder="Keress alapanyagot, díszt…"><button>Keresés</button></form><div id="search-suggestions" role="group" aria-label="Termékjavaslatok" hidden></div></dialog>
+<header><div class="masthead wrap"><div class="brand"><a class="logo" href="/"><img src="/logo.png" width="1280" height="330" alt="Feti-Süti – Cukrász alapanyagok és kellékek"></a></div><div class="top"><a id="profile-admin" class="button" href="/admin" hidden>Vezérlőpult</a><button id="open-cart" class="outline">Kosár <span id="count">0</span></button></div><nav><a href="/termekek">Termékek</a><a href="/#weekly">Heti ajánlatok</a><a href="/tortakeszito">Fényképes torta</a><a href="/#contact">Kapcsolat</a><button type="button" class="nav-search" aria-haspopup="dialog" id="open-search">Keresés</button><button class="nav-search" id="open-favorites" type="button">Kedvencek</button><button class="nav-search" id="open-profile" type="button">Fiók</button></nav></div><aside id="shop-notice" hidden aria-label="Közlemény"><div class="notice-track"><span></span></div></aside></header><dialog id="search-dialog" aria-labelledby="search-title"><form method="dialog"><button class="outline close" aria-label="Bezárás">×</button></form><h2 id="search-title">Termékkeresés</h2><form id="search" role="search"><span class="search-icon" aria-hidden="true"></span><input autocomplete="off" aria-label="Termék keresése" placeholder="Keress alapanyagot, díszt…"><button>Keresés</button></form><div id="search-suggestions" role="group" aria-label="Termékjavaslatok" hidden></div></dialog>
 <main>
-<section class="hero"><div class="wrap hero-grid"><div><h1>Minden egy édes alkotáshoz.</h1><p>Cukrász alapanyagok és kellékek, egy helyen.</p><a class="button" href="#catalog">Felfedezem a kínálatot →</a></div><img src="/hero.png" alt="Gyümölcsökkel és nyalókákkal díszített torta"></div></section>
-<section class="section category-section" aria-labelledby="category-heading"><div class="wrap"><h2 id="category-heading">Kategóriák</h2><div class="categories" id="categories"></div></div></section>
+<section class="hero"><div class="wrap hero-grid"><div><h1>Minden egy édes alkotáshoz.</h1><p>Cukrász alapanyagok és kellékek, egy helyen.</p><a class="button candy-link" href="/termekek">Felfedezem a kínálatot</a></div><img src="/hero.png" alt="Gyümölcsökkel és nyalókákkal díszített torta"></div></section>
+
 <section class="section" id="weekly"><div class="wrap"><h2>Heti ajánlatok</h2><div class="grid" id="offers"></div></div></section>
-<section class="custom" id="custom"><div class="wrap hero-grid"><div><h2>A te képed, a te tortád.</h2><p>Személyre szabott ostya- és cukorlap saját képpel.</p><label class="button upload">Saját képet választok <input id="photo" type="file" accept="image/png,image/jpeg,image/webp"></label><p id="photo-status" role="status">A kép előnézete a böngésződben jelenik meg.</p></div><img id="photo-preview" src="/photo.png" alt="Fényképes tortadísz előnézete"></div></section>
-<section class="section" id="catalog"><div class="wrap"><h2>Termékek</h2><div class="filters"><label>Kategória <select id="category"></select></label><span id="results" role="status"></span></div><div class="grid" id="products"></div></div></section>
-</main>
+<section class="custom" id="custom"><div class="wrap">
+<h2>A te képed, a te tortád.</h2><p>Tervezd meg a fényképes tortád térben.</p>
+<div class="cake-designer">
+<div class="cake-stage"><canvas id="cake-canvas" aria-label="Forgatható 3D torta"></canvas><span id="cake-hint">Húzd a tortát a forgatáshoz · csippents a nagyításhoz</span></div>
+<div class="cake-tools"><div class="cake-tool-group"><h3>A saját képed</h3>
+<label class="button upload">Saját képet választok<input id="photo" type="file" accept="image/png,image/jpeg,image/webp"></label>
+<p id="photo-status" role="status">Válassz egy képet a torta tetejére.</p>
+</div><details class="cake-tool-group" open><summary>Torta és máz</summary><label>Torta formája<select id="cake-shape"><option value="round">Kerek torta</option><option value="square">Szögletes torta</option></select></label>
+<label>Máz színe<input id="cake-color" type="color" value="#f4d8bd"></label>
+</details><details class="cake-tool-group" open><summary>Kép elhelyezése</summary><div class="cake-modes" role="group" aria-label="Szerkesztési mód"><button id="cake-orbit" aria-pressed="true" type="button">Torta forgatása</button><button id="cake-move" aria-pressed="false" type="button">Kép mozgatása</button></div>
+<label>Kép mérete<input id="cake-scale" type="range" min="25" max="200" value="100"></label>
+<label>Kép elforgatása<input id="cake-angle" type="range" min="-180" max="180" value="0"></label>
+</details><div class="cake-final-actions"><button id="cake-reset" class="outline" type="button">Nézet és kép alaphelyzetbe</button>
+<button id="cake-export" type="button">Terv letöltése képként</button>
+</div><p>A kép az eszközödön marad. A terv letöltéssel menthető.</p>
+</div></div></div></section>
+<section class="section category-section" id="catalog"><div class="wrap"><div class="catalog-heading"><h2 id="category-heading">Fedezd fel a kínálatot.</h2></div><div class="category-controls"><button id="clear-category" type="button" class="outline">Összes termék</button><button id="toggle-categories" type="button" aria-expanded="false" aria-controls="category-panel">Kategóriák <span aria-hidden="true">⌄</span></button><div id="category-navigation"></div></div><div id="category-panel" class="category-panel" inert><div class="category-panel-inner"><div class="categories" id="categories"></div></div></div><input id="category" type="hidden"><div class="grid" id="products"></div><nav id="product-pagination" aria-label="Terméklista lapozása" hidden></nav></div></section><section id="cake-intro" class="section"><div class="wrap hero-grid"><div><h2>A te képed, a te tortád.</h2><p>Töltsd fel a kedvenc képedet, és tervezd meg a tortádat 3D-ben.</p><a class="button candy-link" href="/tortakeszito">Megtervezem a tortámat</a></div><a href="/tortakeszito" aria-label="Tortatervező megnyitása"><img src="/photo.png" alt="Saját fényképpel díszített torta"></a></div></section>
+<section id="baking-guide" class="section home-info"><div class="wrap">
+<h2>Mivel sütnél ma?</h2>
+<div class="guide-grid">
+<article><img src="/ingredients.png" alt="Cukrászati alapanyagok" loading="lazy"><div><h3>Az alapoktól a krémekig</h3><p>Csokoládék, lisztek, cukrászpaszták és bevonók a következő desszertedhez. A kiszerelést és a készletet a kínálatban ellenőrizheted.</p><a class="button" href="/termekek?q=csokoládé">Alapanyagokat keresek</a></div></article>
+<article><img src="/decor.png" alt="Színes tortadíszek" loading="lazy"><div><h3>Az utolsó simítás</h3><p>Cukordíszekkel, gyertyákkal és tortabeszúrókkal az alkalomhoz illővé teheted a tortádat. Válassz színt és formát a saját ötletedhez.</p><a class="button" href="/termekek">Díszeket választok</a></div></article>
+<article><img src="/tools.png" alt="Sütési és díszítési eszközök" loading="lazy"><div><h3>Eszköz az ötlethez</h3><p>Habzsák, díszítőcső vagy sütőforma? A megfelelő kelléket a termékek között név szerint is megkeresheted.</p><a class="button" href="/termekek">Kellékeket keresek</a></div></article>
+</div></div></section>
+<section id="diet-guide" class="section home-info"><div class="wrap info-pair">
+<div><h2>Tudatosan választasz?</h2><p>A régi kínálatban diétás alapanyagok és Dia-Wellness termékek is szerepelnek. Ha gluténra, laktózra vagy más összetevőre figyelsz, vásárlás előtt ellenőrizd a kiválasztott termék címkéjét.</p><p>Kérdésed van egy termék összetételéről? Segítünk eligazodni.</p><a class="button" href="tel:+36209850207">Felhívom az üzletet</a></div>
+<div class="info-note"><h3>Egy termék, többféle igény</h3><p>A „diétás” megnevezés önmagában nem mond el minden összetevőt. Mondd el, milyen alapanyagot keresel, és milyen szempontot szeretnél ellenőrizni.</p></div>
+</div></section>
+<section id="occasion-guide" class="section home-info"><div class="wrap"><h2>Milyen alkalomra készülsz?</h2><div class="guide-grid">
+<article><div><h3>Születésnapi meglepetés</h3><p>Egy saját fénykép, a kedvenc színek és néhány gyertya személyessé teszik az ünnepet. A 3D tervezőben előre kipróbálhatod a képed elhelyezését.</p><a class="button" href="/tortakeszito">Saját képpel tervezek</a></div></article>
+<article><div><h3>Ünnepi desszertasztal</h3><p>A régi választékban esküvői és keresztelői díszek, tortabeszúrók és díszítőszalagok is megtalálhatók. Az alkalomhoz illő dekorációért kérdezz minket, vagy nézz körül a kínálatban.</p><a class="button" href="/termekek">Dekorációkat keresek</a></div></article>
+<article><div><h3>Csokoládés hétvége</h3><p>Krémbe, bevonáshoz vagy sütéshez keresel csokoládét? Gondold át, mire használnád, és milyen kiszerelésre van szükséged. A választáshoz telefonon is kérhetsz segítséget.</p><a class="button" href="tel:+36209850207">Segítséget kérek</a></div></article>
+</div></div></section>
+<section id="ingredient-guide" class="section home-info"><div class="wrap"><h2>Apró részletek, jobb választás</h2><div class="help-grid"><div class="info-note"><h3>Ehető vagy dekoráció?</h3><p>A tortabeszúrók, figurák és gyertyák között ehető és nem ehető díszek is előfordulnak. Tálalás előtt ellenőrizd, mely elemeket kell eltávolítani.</p></div><div class="info-note"><h3>Mekkora kiszerelés kell?</h3><p>A recept alapján számold össze a szükséges mennyiséget. Vásárlás előtt nézd meg a csomag tömegét és az egységárat, különösen csokoládénál, pasztánál és bevonónál.</p></div><div class="info-note"><h3>Szín és aroma</h3><p>Az eredeti kínálatban többféle ételfesték és aroma szerepel. Más anyag válhat be csokoládéhoz, krémhez vagy bevonathoz, ezért a felhasználási javaslatot is ellenőrizd.</p></div><div class="info-note"><h3>Képből tortadísz</h3><p>Éles, jó fényben készült fotóval érdemes kezdeni. A tervezőben ellenőrizd, hogy az arcok és a fontos részletek a nyomtatható felületen belül maradnak-e.</p></div></div></div></section><section id="shopping-help" class="section home-info"><div class="wrap"><h2>Mielőtt rendelsz…</h2><div class="help-grid"><div class="help-column"><details><summary>Hogyan működik a fényképes tortatervező?</summary><p>Tölts fel egy saját képet, válassz tortaformát és mázszínt, majd igazítsd a képet a torta tetejére. A 3D tervet letöltheted, és megmutathatod az üzletben.</p><a href="/tortakeszito">Megnyitom a tervezőt</a></details><details><summary>Hová kérem a csomagot?</summary><p>A pénztárban MPL házhozszállítás és postán maradó átvétel közül választhatsz. Az aktuálisan beállított szállítási és utánvétdíj a rendelés összesítőjében jelenik meg.</p></details></div><div class="help-column"><details><summary>Mit érdemes tudni a fagyasztott termékekről?</summary><p>A régi webshop külön felhívja a figyelmet a mélyhűtött termékek szállítás közbeni felengedésére. Ilyen terméknél rendelés előtt egyeztess az üzlettel az átvételről.</p></details><details><summary>Elmenthetem a következő vásárlásomhoz?</summary><p>A profilodban megőrizheted az elérhetőségeidet és a címedet, a szívecskével pedig kedvencekhez adhatod a termékeket. Belépéskor a vendégkosarad is a profilodhoz kerül.</p></details></div></div></div></section>
+<section id="visit-store" class="section home-info"><div class="wrap info-pair">
+<div><h2>Találkozzunk Nagyatádon!</h2><p>Gyere el személyesen, nézz körül a boltban, és kérdezz tőlünk a választás előtt.</p><address>7500 Nagyatád, Korányi Sándor utca 6.</address><div class="opening-hours"><h3>Nyitvatartás</h3><dl><div><dt>Hétfő–péntek</dt><dd>08:00–17:00</dd></div><div><dt>Szombat</dt><dd>08:00–12:00</dd></div><div><dt>Vasárnap</dt><dd>Zárva</dd></div></dl></div><p><a href="tel:+36209850207">06 20 985 0207</a><br><a href="tel:+36302625488">06 30 262 5488</a><br><a href="mailto:info@fetisuti.hu">info@fetisuti.hu</a></p><a class="button" href="https://www.google.com/maps/search/?api=1&amp;query=Feti-S%C3%BCti%20Nagyat%C3%A1d%20Kor%C3%A1nyi%20S%C3%A1ndor%206" target="_blank" rel="noopener">Útvonaltervezés</a></div>
+<div class="store-map"><iframe title="Feti-Süti üzlet Nagyatádon" src="https://www.google.com/maps?q=Feti-S%C3%BCti%20Nagyat%C3%A1d%20Kor%C3%A1nyi%20S%C3%A1ndor%206&amp;output=embed" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe></div>
+</div></section></main>
 <footer id="contact"><div class="wrap"><strong>Feti-Süti</strong><p>7500 Nagyatád, Korányi Sándor u. 6.</p><a href="mailto:info@fetisuti.hu">info@fetisuti.hu</a><p>Fejlesztői előnézet · mintaárak</p></div></footer>
 <dialog id="cart" aria-labelledby="cart-title">
 <form method="dialog"><button class="outline close" aria-label="Bezárás">×</button></form>
 <h2 id="cart-title">Kosarad</h2>
 <div id="cart-content"><div id="cart-lines"></div><div class="cart-summary">
 <form id="coupon-form" method="post"><label>Kuponkód <input name="code" required maxlength="32"></label><button>Beváltás</button><button type="button" id="remove-coupon" class="outline" hidden>Eltávolítás</button></form>
-<p id="coupon-status" role="status"></p><p id="total"></p><button id="checkout-open">Tovább a rendeléshez →</button>
+<p id="coupon-status" role="status"></p><p id="total"></p><button id="checkout-open">Tovább a rendeléshez</button>
 </div></div>
 </dialog>
 <dialog id="checkout" aria-labelledby="checkout-title">
@@ -93,7 +128,7 @@
 <div><button value="login">Belépés</button> <button value="register" class="outline">Regisztráció</button></div>
 </form>
 <div id="profile-settings" hidden>
-<p id="profile-email"></p>
+<p id="profile-email"></p><button id="open-my-orders" type="button">Rendeléseim</button>
 <form id="profile-save" method="post" class="profile-fields">
 <label>Teljes név <input name="name" autocomplete="name" maxlength="160"></label>
 <label>Telefonszám <input name="phone" type="tel" autocomplete="tel" maxlength="160"></label>
@@ -107,8 +142,8 @@
 <button id="profile-logout" class="outline" type="button">Kijelentkezés</button>
 </div><p id="profile-status" role="status"></p>
 </dialog>
-<dialog id="favorites-dialog" aria-labelledby="favorites-title">
+<dialog id="my-orders-dialog" aria-labelledby="my-orders-title"><form method="dialog"><button class="outline close" aria-label="Bezárás">×</button></form><h2 id="my-orders-title">Rendeléseim</h2><div id="my-orders-list"></div></dialog><dialog id="favorites-dialog" aria-labelledby="favorites-title">
 <form method="dialog"><button class="outline close" aria-label="Bezárás">×</button></form>
 <h2 id="favorites-title">Kedvencek</h2><div id="favorites-list"></div><p id="favorites-status" role="status"></p>
 </dialog>
-<script type="module" src="/shop.js?v=icing-cursors"></script></body></html>
+<script type="module" src="/shop.js?v=clean-category-controls"></script><script type="module" src="/cake-designer.js"></script></body></html>
